@@ -2,6 +2,8 @@
 
 # Lux Chains
 
+[![Open in Hanzo](https://hanzo.app/badges/open-in-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/luxfi/chains&ref=main&action=open) [![Edit with Hanzo](https://hanzo.app/badges/edit-with-hanzo.svg)](https://hanzo.app/dev/open?repo=github.com/luxfi/chains&ref=main&action=edit)
+
 Independent VM plugin binaries for the Lux Network.
 
 Each directory builds to a standalone binary that the Lux node loads as a plugin via `--plugin-dir`.
