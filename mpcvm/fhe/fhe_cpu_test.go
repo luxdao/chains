@@ -16,8 +16,8 @@ package fhe
 import (
 	"testing"
 
-	"github.com/luxfi/lattice/v7/ring"
-	"github.com/luxfi/log"
+	"lux.network/lattice/v7/ring"
+	"lux.network/log"
 )
 
 const (

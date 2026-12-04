@@ -24,7 +24,7 @@
 //     reduces circulating supply (no coinbase credit) — i.e. a native burn.
 //     Credit funds an account (genesis / future treasury inflows). Ledger
 //     (ledger.go) is the canonical KV-backed implementation; any chain whose
-//     state is a luxfi/database.Database gets a working ledger with no bespoke
+//     state is a lux.network/database.Database gets a working ledger with no bespoke
 //     code.
 //
 //   - GasMeter (meter.go) — per-operation gas metering with a hard limit,

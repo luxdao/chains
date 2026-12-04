@@ -9,7 +9,7 @@ import (
 )
 
 // KV is the minimal key/value surface Ledger needs. It is the read/write subset
-// of luxfi/database.Database (satisfied by versiondb, memdb, and any backing
+// of lux.network/database.Database (satisfied by versiondb, memdb, and any backing
 // store), declared locally so the settlement primitive does not pin a database
 // module version — keeping it buildable beside any VM under GOWORK=off.
 type KV interface {

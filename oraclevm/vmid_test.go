@@ -7,11 +7,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	upstream "github.com/luxfi/oracle/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/log"
+	upstream "lux.network/oracle/vm"
+	"lux.network/vm/chain"
 )
 
 // canonicalVMIDCB58 is O-Chain's vmID in the encoding the node's plugin
@@ -26,11 +26,11 @@ const canonicalVMIDCB58 = "r5m1ujrmXxVcQetG3CQfuDLHp2RHKh6vCDaFgBRQfUcTZh7eS"
 
 // The three declarations of O-Chain's vmID must be one value.
 //
-// luxfi/oracle declares its own private literal, `ids.ID{'o','r','a','c','l',
-// 'e','v','m'}` at vm/factory.go. luxfi/constants declares OracleVMID. They
+// lux.network/oracle declares its own private literal, `ids.ID{'o','r','a','c','l',
+// 'e','v','m'}` at vm/factory.go. lux.network/constants declares OracleVMID. They
 // agree today and nothing in either repo makes them. This repo builds the
 // plugin binary whose FILENAME is that id, so this is the layer where the
-// agreement is checked; if luxfi/oracle's literal ever moves, a node would
+// agreement is checked; if lux.network/oracle's literal ever moves, a node would
 // look for a plugin under one name while genesis named the other, and the
 // chain would simply never appear.
 func TestVMID_IsCanonicalAndStable(t *testing.T) {
@@ -38,7 +38,7 @@ func TestVMID_IsCanonicalAndStable(t *testing.T) {
 		t.Fatalf("VMID = %s, want constants.OracleVMID = %s", VMID, constants.OracleVMID)
 	}
 	if VMID != upstream.VMID {
-		t.Fatalf("VMID = %s, but luxfi/oracle/vm.VMID = %s\n"+
+		t.Fatalf("VMID = %s, but lux.network/oracle/vm.VMID = %s\n"+
 			"The upstream private literal has drifted from constants.OracleVMID.\n"+
 			"The plugin binary this repo builds is named after constants; the VM\n"+
 			"inside it believes the other value.", VMID, upstream.VMID)
@@ -47,8 +47,8 @@ func TestVMID_IsCanonicalAndStable(t *testing.T) {
 		t.Fatalf("VMID CB58 = %q, want %q\n"+
 			"A vmID cannot change after a chain is created with it. If this is an\n"+
 			"intentional pre-launch change, every declaration must move together:\n"+
-			"  luxfi/constants   vm_ids.go OracleVMID\n"+
-			"  luxfi/oracle      vm/factory.go VMID\n"+
+			"  lux.network/constants   vm_ids.go OracleVMID\n"+
+			"  lux.network/oracle      vm/factory.go VMID\n"+
 			"  chains/oraclevm   oraclevm.go, this test",
 			got, canonicalVMIDCB58)
 	}
@@ -123,6 +123,6 @@ func TestTheVMReportsAVersion(t *testing.T) {
 		t.Fatal("the VM reports an empty version; the plugin would print none")
 	}
 	if want := upstream.Version.String(); v != want {
-		t.Fatalf("VM version = %q, want luxfi/oracle/vm.Version = %q", v, want)
+		t.Fatalf("VM version = %q, want lux.network/oracle/vm.Version = %q", v, want)
 	}
 }

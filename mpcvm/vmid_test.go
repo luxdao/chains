@@ -6,10 +6,10 @@ package mpcvm
 import (
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // canonicalVMIDCB58 is M-Chain's vmID in the encoding the node's plugin
@@ -40,7 +40,7 @@ func TestVMID_IsCanonicalAndStable(t *testing.T) {
 		t.Fatalf("VMID CB58 = %q, want %q\n"+
 			"A vmID cannot change after a chain is created with it. If this is an\n"+
 			"intentional pre-launch change, every declaration must move together:\n"+
-			"  luxfi/constants        vm_ids.go MPCVMID\n"+
+			"  lux.network/constants        vm_ids.go MPCVMID\n"+
 			"  node/genesis/builder   registry.go M-Chain row\n"+
 			"  node/node              vms.go OptionalVMs\n"+
 			"  node/Dockerfile        plugin build -o, verify list, runtime COPY\n"+

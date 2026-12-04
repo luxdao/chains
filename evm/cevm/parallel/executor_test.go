@@ -12,15 +12,15 @@ import (
 
 	"github.com/holiman/uint256"
 
-	"github.com/luxfi/chains/evm/cevm"
-	evmparallel "github.com/luxfi/evm/core/parallel"
-	"github.com/luxfi/evm/core/state"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/rawdb"
-	"github.com/luxfi/geth/core/tracing"
-	"github.com/luxfi/geth/core/types"
-	"github.com/luxfi/geth/core/vm"
-	ethparams "github.com/luxfi/geth/params"
+	"lux.network/chains/evm/cevm"
+	evmparallel "lux.network/evm/core/parallel"
+	"lux.network/evm/core/state"
+	"lux.network/geth/common"
+	"lux.network/geth/core/rawdb"
+	"lux.network/geth/core/tracing"
+	"lux.network/geth/core/types"
+	"lux.network/geth/core/vm"
+	ethparams "lux.network/geth/params"
 )
 
 // -----------------------------------------------------------------------------
@@ -157,8 +157,8 @@ func TestTheExecutorIsABlockExecutor(t *testing.T) {
 	var _ evmparallel.BlockExecutor = (*Executor)(nil)
 }
 
-// This package must not claim luxfi/evm's single executor slot on import.
-// RegisterExecutor is a plain assignment, and luxfi/evm's own cevmShadowExecutor
+// This package must not claim lux.network/evm's single executor slot on import.
+// RegisterExecutor is a plain assignment, and lux.network/evm's own cevmShadowExecutor
 // takes that slot from an init() under -tags cevm; a second registration would
 // replace a consensus-gated applier with this one on link order alone.
 func TestImportingThisPackageRegistersNothing(t *testing.T) {

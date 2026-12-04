@@ -10,8 +10,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/ids"
+	"lux.network/zap"
 )
 
 // Native-ZAP struct-is-wire for I-Chain. No pcodecs, no reflection, no codec

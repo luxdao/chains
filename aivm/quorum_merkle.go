@@ -27,8 +27,8 @@ package aivm
 // attack that reinterprets an internal node as a leaf is not available.
 
 import (
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
+	"lux.network/crypto"
+	"lux.network/geth/common"
 )
 
 // leafAddr is the operator-address leaf hash.

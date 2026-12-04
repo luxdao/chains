@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 // TestGappedNonceCannotWedgeBlockProduction is the regression test for the

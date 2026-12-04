@@ -11,13 +11,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/zap"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
+	"lux.network/zap"
 )
 
 // boot builds a VM over one database, so a failure can be injected into the

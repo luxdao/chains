@@ -9,10 +9,10 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/luxfi/log"
+	"lux.network/log"
 
-	"github.com/luxfi/ids"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/ids"
+	vmcore "lux.network/vm"
 )
 
 // Mempool manages pending transactions

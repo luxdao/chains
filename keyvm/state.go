@@ -4,8 +4,8 @@
 package keyvm
 
 import (
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/ids"
 )
 
 // ZERO-SECRET INVARIANT (the K-Chain's reason to exist).

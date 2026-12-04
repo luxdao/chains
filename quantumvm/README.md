@@ -97,7 +97,7 @@ Two distinct categories live on Q-Chain validators:
   rollup input.
 - **Corona threshold share**: per-validator share of the combined
   Corona key, produced by the Q-Chain DKG ceremony (rooted in
-  `qchain_ceremony_root`). Lives in `luxfi/threshold/protocols/corona`.
+  `qchain_ceremony_root`). Lives in `lux.network/threshold/protocols/corona`.
 
 ### Parallel Processing Safety
 - Thread-safe transaction pool with mutex protection

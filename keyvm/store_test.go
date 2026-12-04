@@ -11,10 +11,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 )
 
 // blindDB refuses reads of the keys the caller nominates. The chain's writes are

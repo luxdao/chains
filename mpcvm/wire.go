@@ -6,9 +6,9 @@ package mpcvm
 import (
 	"fmt"
 
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
-	"github.com/luxfi/zap"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
+	"lux.network/zap"
 )
 
 // Native-ZAP struct-is-wire for M-Chain (MPC custody VM). No pcodecs, no

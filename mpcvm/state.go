@@ -52,11 +52,11 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/luxfi/chains/mpcvm/types"
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/chains/mpcvm/types"
+	"lux.network/database"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // Keyspace prefixes. Disjoint by construction; see the package comment.

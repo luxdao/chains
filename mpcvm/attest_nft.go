@@ -31,7 +31,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/luxfi/chains/ownership"
+	"lux.network/chains/ownership"
 )
 
 // DomainNFTOwnership registers the ownership domain with the attestation domain

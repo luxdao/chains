@@ -120,7 +120,7 @@ Expected:
 ```bash
 cd ~/work/lx/dex
 go test -count=1 -v -run TestProbeSurfacesDisabledAndFallbacks \
-  github.com/luxfi/crypto/backend
+  lux.network/crypto/backend
 ```
 
 Print the probe live:
@@ -131,7 +131,7 @@ package main
 
 import (
     "fmt"
-    "github.com/luxfi/crypto/backend"
+    "lux.network/crypto/backend"
 )
 
 func main() {

@@ -1,7 +1,7 @@
 # chains
 
-**Org:** luxfi  ·  **Ecosystem:** lux  ·  **Path:** `/Users/a/work/lux/luxfi/chains`
-**Origin:** https://github.com/luxfi/chains.git
+**Org:** luxfi  ·  **Ecosystem:** lux  ·  **Path:** `/work/lux/chains`
+**Origin:** https://github.com/luxdao/chains.git
 
 ## Discovery
 
@@ -18,7 +18,7 @@ This file (`LLM.md`) is the canonical agent-facing readme, and the one that is c
 
 The topology, UTXO ownership rule, and cross-chain fee model are
 normatively specified by
-[**LP-0130** (Chain Topology, UTXO Ownership, and Fee Model)](https://github.com/luxfi/lps/blob/main/LPs/lp-0130-chain-topology-utxo-ownership-and-fee-model.md).
+[**LP-0130** (Chain Topology, UTXO Ownership, and Fee Model)](https://github.com/luxdao/lps/blob/main/LPs/lp-0130-chain-topology-utxo-ownership-and-fee-model.md).
 Read that LP before touching any VM's fee/settlement path.
 
 Only **P** (in `node/vms/platformvm`) and **X** (in `node/vms/xvm`) are
@@ -112,7 +112,7 @@ API, not a patch.
 
 T-Chain is gone entirely — LP-1340 dissolves it with zero remainder (threshold
 signing → M, FHE → F, cross-chain messaging/teleport → B). There is no
-`teleportvm` here and no `teleportvm` VM ID in `luxfi/constants`.
+`teleportvm` here and no `teleportvm` VM ID in `lux.network/constants`.
 
 **Service VMs** (not canonical primary chains under LP-0130):
 
@@ -135,7 +135,7 @@ supply.
 admission → meter → burn primitive every non-P/X VM in this repo
 uses. Its `Burn` is a native LUX burn (no coinbase credit) that
 reconciles against X-side fee escrow at the epoch fee root ([LP-0130
-§4](https://github.com/luxfi/lps/blob/main/LPs/lp-0130-chain-topology-utxo-ownership-and-fee-model.md#4-fee-model-hybrid)).
+§4](https://github.com/luxdao/lps/blob/main/LPs/lp-0130-chain-topology-utxo-ownership-and-fee-model.md#4-fee-model-hybrid)).
 `chains/fee/doc.go` is the design intent.
 
 ### Σ-escrow invariant
@@ -198,7 +198,7 @@ per-block `versiondb`; one `db.CommitBatch()` at block Accept).
   in `object/volume.go`): swap `MemVolume` for a thin adapter over `github.com/
   hanzoai/s3` `s3/operation.SubmitFiles` (assign volume + stream needle → `.Fid`)
   and a needle GET — nothing in the VM or `object.Store` changes. Kept inside
-  chains/schain (not importing the hanzoai/s3 module into luxfi/chains) to respect
+  chains/schain (not importing the hanzoai/s3 module into lux.network/chains) to respect
   the org/module boundary while proving the exact data model. Test
   (`schain/object_roundtrip_test.go`): asserts the blob bytes appear in NO accepted
   block (`bytes.Contains` over `blk.Bytes()`) and the block stays manifest-small
@@ -264,15 +264,15 @@ it writes nothing at all, so there is no partial state to have.
 
 A VM here ships as its own binary. The daemon that loads it is not in its
 dependency closure and must not be: `go list -deps ./<vm>/...` names no
-`github.com/luxfi/node`. The four surfaces a VM used to reach into the daemon
+`lux.network/node`. The four surfaces a VM used to reach into the daemon
 for now have their own homes:
 
 | what the VM needs | where it lives |
 | --- | --- |
-| fee admission (`Policy`, `FlatPolicy`, `NoUserTxPolicy`, `Validate`) | `github.com/luxfi/chains/fee` — beside settlement, one fee package |
-| cross-chain artifacts (`CredentialProof`, the `Artifact` interface, suites) | `github.com/luxfi/chains/artifacts` |
-| the factory the daemon registers | `github.com/luxfi/vm/manager.Factory` |
-| protocol + semantic version | `github.com/luxfi/version` |
+| fee admission (`Policy`, `FlatPolicy`, `NoUserTxPolicy`, `Validate`) | `lux.network/chains/fee` — beside settlement, one fee package |
+| cross-chain artifacts (`CredentialProof`, the `Artifact` interface, suites) | `lux.network/chains/artifacts` |
+| the factory the daemon registers | `lux.network/vm/manager.Factory` |
+| protocol + semantic version | `lux.network/version` |
 
 Two of those are ordinary modules the daemon also reads, so there is no shim
 between a VM and them — importing the module directly is the whole mechanism.
@@ -283,7 +283,7 @@ it always read its default. `FHEOptions.Backend` is now the only switch, which
 is what a plugin actually had.
 
 O-Chain and R-Chain are the exception, and the reason is upstream: `oraclevm`
-and `relayvm` are re-export shims over `luxfi/oracle` and `luxfi/relay`, whose
+and `relayvm` are re-export shims over `lux.network/oracle` and `lux.network/relay`, whose
 own `/vm` packages still build fee policies and artifacts from the daemon. They
 reach a clean closure when those two repos make this same cut; nothing here can
 move them, and their fee tests name the daemon's fee package because that is the
@@ -291,13 +291,13 @@ type their value actually has.
 
 ## Sibling repos
 
-See the org-level `LLM.md` at `/Users/a/work/lux/luxfi/LLM.md` for the full inventory of sibling repos and inter-repo dependencies.
+See the org-level `LLM.md` at `/work/lux/LLM.md` for the full inventory of sibling repos and inter-repo dependencies.
 
 ## Telling consensus there is work
 
 Consensus calls `WaitForEvent` and builds nothing until it returns, so a VM that
 accepts work has to report it. There is one way to do that: `vm.Latch` in
-`github.com/luxfi/vm`. `Signal()` says there is work, `WaitForEvent(ctx)` blocks
+`lux.network/vm`. `Signal()` says there is work, `WaitForEvent(ctx)` blocks
 until there is, and signalling twice before the signal is taken is the same as
 once — a builder needs to know that there is work, not how much, so a burst
 coalesces into one build. The zero value is usable, so whatever owns the pending

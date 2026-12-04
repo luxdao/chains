@@ -9,7 +9,7 @@ package bridgevm
 // client, so `chainClients` was never populated and B could not broadcast a
 // release to any EVM.
 //
-// It uses luxfi/geth's ethclient (NOT go-ethereum, NOT ava-labs) and holds its
+// It uses lux.network/geth's ethclient (NOT go-ethereum, NOT ava-labs) and holds its
 // OWN view of each chain (nonce, gas price, confirmations, source events) rather
 // than trusting a request field. `release` authorisation is the MPC threshold
 // signature carried in calldata and verified on-chain; the EVM tx itself is
@@ -33,15 +33,15 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/crypto"
-	ethereum "github.com/luxfi/geth"
-	"github.com/luxfi/geth/accounts/abi"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
-	"github.com/luxfi/geth/ethclient"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/crypto"
+	ethereum "lux.network/geth"
+	"lux.network/geth/accounts/abi"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
+	"lux.network/geth/ethclient"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // defaultReleaseGasLimit is the gas ceiling for a release() call (verify sig +

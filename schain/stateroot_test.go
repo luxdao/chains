@@ -23,12 +23,12 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/database/zapdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/metric"
+	"lux.network/database/zapdb"
+	"lux.network/ids"
+	"lux.network/metric"
 
-	"github.com/luxfi/chains/schain/state"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/state"
+	"lux.network/chains/schain/txs"
 )
 
 // mustTx builds the wire bytes for a PutManifest tx (test convenience).

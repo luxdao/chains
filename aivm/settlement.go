@@ -34,7 +34,7 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 // SettleResult is the outcome of Settle, returned for callers + tests.

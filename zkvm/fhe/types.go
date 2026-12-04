@@ -2,7 +2,7 @@
 // See the file LICENSE for licensing terms.
 
 // Package fhe provides Fully Homomorphic Encryption primitives for the Lux blockchain.
-// It uses the native luxfi/lattice library (CKKS scheme) with threshold decryption support.
+// It uses the native lux.network/lattice library (CKKS scheme) with threshold decryption support.
 //
 // This implementation uses Lux's own pure-Go lattice cryptography library,
 // providing permissively-licensed FHE operations.
@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/lattice/v7/core/rlwe"
+	"lux.network/lattice/v7/core/rlwe"
 )
 
 // EncryptedType represents the type of encrypted value

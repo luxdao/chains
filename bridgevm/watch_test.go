@@ -13,10 +13,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // fakeSource is a chain that reports a head and answers for a range, so the

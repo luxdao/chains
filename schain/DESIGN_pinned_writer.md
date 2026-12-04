@@ -451,7 +451,7 @@ are untouched (verified: no edits to either file).
 TestEmptySet TestDeterministic TestSingleWriterPerRange TestParallelDifferentRanges
 TestWeightedDistribution TestZeroWeightNeverOwns TestMinimalDisruption
 TestEpochFingerprintAgreement TestSingleMember
-ok  github.com/luxfi/chains/schain/pinning
+ok  lux.network/chains/schain/pinning
 ```
 
 No raft code, no `master.go`, no consensus engine touched.

@@ -406,7 +406,7 @@ GET  /index/datasets            - List attested datasets
 - [ZK-SNARK Explainer](https://z.cash/technology/zksnarks/)
 - [Groth16 Paper](https://eprint.iacr.org/2016/260.pdf)
 - [Zcash Sapling Protocol](https://github.com/zcash/zips/blob/master/protocol/sapling.pdf)
-- [Lux Consensus](https://github.com/luxfi/consensus)
+- [Lux Consensus](https://github.com/luxdao/consensus)
 - [Hanzo AI Network](https://hanzo.ai)
 
 ---

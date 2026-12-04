@@ -31,12 +31,12 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/geth/common"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/geth/common"
 )
 
-// dbState adapts a luxfi/database.Database (or any KeyValueReaderWriter) to the
+// dbState adapts a lux.network/database.Database (or any KeyValueReaderWriter) to the
 // engine's QuorumState. Engine slots are 32-byte keccak keys; values are 32-byte
 // words. A read miss returns the zero hash, which the engine treats as "unset" —
 // identical semantics to the in-memory MemState.

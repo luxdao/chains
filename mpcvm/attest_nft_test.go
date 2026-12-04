@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/ownership"
+	"lux.network/chains/ownership"
 )
 
 // TestNFTDomainRegistered proves the additive registration landed and carries the

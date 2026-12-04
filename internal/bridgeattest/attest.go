@@ -10,7 +10,7 @@
 // signature is a standard secp256k1 ECDSA signature, so anyone holding the group
 // key verifies it with zero interaction — no callback to M.
 //
-// This package is deliberately dependency-free (stdlib + luxfi/crypto/secp256k1
+// This package is deliberately dependency-free (stdlib + lux.network/crypto/secp256k1
 // only). It is a value seam, not a place: the digest is a pure function of the
 // transfer's field values, so it lives in one small package that both the
 // M-Chain VM and the B-Chain VM import — never duplicated, never able to drift.
@@ -26,7 +26,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 // DomainTag is the domain-separation tag hashed into every bridge-transfer

@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/luxfi/chains/zkvm/precompiles"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/chains/zkvm/precompiles"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 )
 
 // strict_pq_wiring_test.go proves Red's wiring task 1 deliverable (a):

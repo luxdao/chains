@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/luxfi/log"
+	"lux.network/log"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
+	"lux.network/database"
+	"lux.network/ids"
 )
 
 // Database prefix for UTXO records: utxoPrefix || commitment -> marshalled UTXO.

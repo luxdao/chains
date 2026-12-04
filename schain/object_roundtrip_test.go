@@ -18,8 +18,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/chains/schain/object"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/object"
+	"lux.network/chains/schain/txs"
 )
 
 // chainAdapter adapts *ChainVM to object.Chain. PutManifest submits the tx and

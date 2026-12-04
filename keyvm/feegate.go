@@ -4,8 +4,8 @@
 package keyvm
 
 import (
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/constants"
+	"lux.network/chains/fee"
+	"lux.network/constants"
 )
 
 // newFeePolicy returns the K-Chain ADMISSION policy: a non-zero floor so the
@@ -13,7 +13,7 @@ import (
 // user-facing chain (see node/vms/types/fee/policy.go).
 //
 // This is ORTHOGONAL to SETTLEMENT. Admission (here) is a static declaration
-// "this chain charges at least the floor"; settlement (github.com/luxfi/chains/
+// "this chain charges at least the floor"; settlement (lux.network/chains/
 // fee, driven in block Accept) performs the actual per-operation debit + burn,
 // priced by the per-algorithm gas schedule (gas.go). The floor declared here
 // equals MinScheduledFee()'s lower bound, so the two surfaces agree — proven in

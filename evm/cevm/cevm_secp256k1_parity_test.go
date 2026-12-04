@@ -10,9 +10,9 @@ import (
 	"math/big"
 	"testing"
 
-	luxcrypto "github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
+	luxcrypto "lux.network/crypto"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
 )
 
 // TestBatchRecoverSenders_ParityWithSequential is the consensus-critical

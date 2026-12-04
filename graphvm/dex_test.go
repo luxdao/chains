@@ -12,8 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
+	"lux.network/database"
+	"lux.network/database/memdb"
 )
 
 func seed(t *testing.T, db database.Database, key string, v interface{}) {

@@ -34,9 +34,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/luxfi/chains/dexvm/registry"
-	"github.com/luxfi/chains/dexvm/registry/rpcverify"
-	"github.com/luxfi/ids"
+	"lux.network/chains/dexvm/registry"
+	"lux.network/chains/dexvm/registry/rpcverify"
+	"lux.network/ids"
 )
 
 func main() {

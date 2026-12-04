@@ -21,9 +21,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // serve puts the VM's real handler behind a real socket and returns a Client

@@ -6,7 +6,7 @@ package fee
 import (
 	"errors"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Account is a fee payer identity. It is the canonical 20-byte Lux address

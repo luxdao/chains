@@ -19,7 +19,7 @@ import (
 	"encoding/binary"
 	"time"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // VerificationMode defines how an artifact is verified

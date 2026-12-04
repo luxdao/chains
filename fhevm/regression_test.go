@@ -17,14 +17,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/zap"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
+	"lux.network/zap"
 )
 
 // Each test here pins a defence that an adversarial review found missing. They

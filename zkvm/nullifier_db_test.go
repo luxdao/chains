@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/log"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/log"
 	"github.com/stretchr/testify/require"
 )
 

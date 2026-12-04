@@ -25,7 +25,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
+	"lux.network/chains/internal/bridgeattest"
 )
 
 // AttestationClient is B's boundary to M-Chain. Given a canonical transfer, it
@@ -37,7 +37,7 @@ type AttestationClient interface {
 }
 
 // KeyProvider resolves a gas-paying relayer key from a KMS path. Production
-// wiring supplies a luxfi/kms-backed resolver; tests inject a local key. A nil
+// wiring supplies a lux.network/kms-backed resolver; tests inject a local key. A nil
 // KeyProvider with configured external chains is a hard error at enable time —
 // there is no plaintext-key fallback (fail secure).
 type KeyProvider func(ctx context.Context, kmsPath string) (*ecdsa.PrivateKey, error)

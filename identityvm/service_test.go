@@ -16,8 +16,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/ids"
 )
 
 // rpc drives the JSON-RPC server the node mounts, which is what a client

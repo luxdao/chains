@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // newRPCRig serves the JSON-RPC handler over httptest, against a VM brought up

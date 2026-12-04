@@ -14,9 +14,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
-	"github.com/luxfi/zap"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
+	"lux.network/zap"
 )
 
 // A block arrives as bytes and is refused by SIZE before anything decodes it.

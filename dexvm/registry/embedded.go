@@ -7,7 +7,7 @@ import (
 	"embed"
 	"fmt"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // embedded.go makes the per-network asset manifests available to a NODE BINARY with

@@ -6,8 +6,8 @@ package fhevm
 import (
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
+	"lux.network/constants"
+	"lux.network/ids"
 )
 
 // canonicalVMIDCB58 is F-Chain's vmID in the encoding the node's plugin
@@ -30,7 +30,7 @@ func TestVMID_IsCanonicalAndStable(t *testing.T) {
 		t.Fatalf("VMID CB58 = %q, want %q\n"+
 			"A vmID cannot change after a chain is created with it. If this is an\n"+
 			"intentional pre-launch change, every declaration must move together:\n"+
-			"  luxfi/constants        vm_ids.go FHEVMID\n"+
+			"  lux.network/constants        vm_ids.go FHEVMID\n"+
 			"  node/node              vms.go OptionalVMs\n"+
 			"  node/Dockerfile        plugin build -o, verify list, runtime COPY\n"+
 			"  chains/fhevm           factory.go, cmd/plugin/main.go, this test",
@@ -54,7 +54,7 @@ func TestVMID_Bytes(t *testing.T) {
 	}
 }
 
-// TestVMID_NameResolves proves luxfi/constants maps this id back to the plugin
+// TestVMID_NameResolves proves lux.network/constants maps this id back to the plugin
 // name the node scans --plugin-dir for. If the two ever disagree, luxd looks
 // for a binary nobody builds and the chain silently never starts.
 func TestVMID_NameResolves(t *testing.T) {

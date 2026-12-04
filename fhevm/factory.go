@@ -4,10 +4,10 @@
 package fhevm
 
 import (
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/manager"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/vm/manager"
 )
 
 var _ manager.Factory = (*Factory)(nil)
@@ -19,7 +19,7 @@ var _ manager.Factory = (*Factory)(nil)
 // A vmID is an immutable one-way door: it is baked into the CreateChainTx at
 // genesis, it is the plugin binary's filename, and it is what the P-Chain
 // stores forever. Every declaration of it must agree, so there is exactly one —
-// this alias — and it points at the single source of truth in luxfi/constants,
+// this alias — and it points at the single source of truth in lux.network/constants,
 // which node/node/vms.go already lists in OptionalVMs under the plugin name
 // "fhevm".
 var VMID = constants.FHEVMID

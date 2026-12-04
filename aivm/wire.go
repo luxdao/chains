@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/ids"
+	"lux.network/zap"
 
-	aicore "github.com/luxfi/ai/pkg/aivm"
+	aicore "lux.network/ai/pkg/aivm"
 )
 
 // Native-ZAP struct-is-wire for A-Chain (aivm). No encoding/json on the

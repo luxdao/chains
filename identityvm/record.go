@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luxfi/crypto/mldsa"
-	"github.com/luxfi/ids"
+	"lux.network/crypto/mldsa"
+	"lux.network/ids"
 )
 
 // Keys on this chain are ML-DSA-65. An identity outlives the credentials

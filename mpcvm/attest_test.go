@@ -13,9 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/ownership"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/chains/ownership"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // attestationOver builds the attestation the ceremony would have produced for a

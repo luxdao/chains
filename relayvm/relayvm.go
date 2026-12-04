@@ -1,13 +1,13 @@
 // Package relayvm is a thin re-export of the canonical R-Chain VM
-// implementation in github.com/luxfi/relay/vm. The canonical source lives
-// in luxfi/relay so the standalone `relayd` operator daemon and the
+// implementation in lux.network/relay/vm. The canonical source lives
+// in lux.network/relay so the standalone `relayd` operator daemon and the
 // in-luxd plugin share one code path.
 package relayvm
 
 import (
-	"github.com/luxfi/constants"
-	relayvm "github.com/luxfi/relay/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/constants"
+	relayvm "lux.network/relay/vm"
+	"lux.network/vm/chain"
 )
 
 // Re-exported public surface — type aliases keep existing import paths working.
@@ -55,7 +55,7 @@ type (
 // A vmID is an immutable one-way door: it is baked into the CreateChainTx at
 // genesis, it is the plugin binary's filename, and it is what the P-Chain
 // stores forever. So it is named from the one source of truth rather than
-// re-exported from luxfi/relay, which declares it as a private literal
+// re-exported from lux.network/relay, which declares it as a private literal
 // (`ids.ID{'r','e','l','a','y','v','m'}`) that agrees with constants by
 // coincidence and nothing else. This repo builds the plugin binary, so this
 // repo is where the two must be proven to agree: TestVMID_IsCanonicalAndStable

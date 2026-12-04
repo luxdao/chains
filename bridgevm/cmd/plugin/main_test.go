@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/bridgevm"
+	"lux.network/chains/bridgevm"
 )
 
 // TestTheVersionIsTheVMs. An operator asks this binary what it is, and the

@@ -9,10 +9,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/runtime"
-	validators "github.com/luxfi/validators"
-	"github.com/luxfi/validators/validatorstest"
+	"lux.network/ids"
+	"lux.network/runtime"
+	validators "lux.network/validators"
+	"lux.network/validators/validatorstest"
 )
 
 // weightedState is a validator set with explicit per-node stake.

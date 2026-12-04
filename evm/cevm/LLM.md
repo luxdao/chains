@@ -23,13 +23,13 @@ Driven from Go via `ExecuteBlockV3(backend=CPUParallel|GPU{Metal,CUDA}, ...)`.
 ## C-Chain wiring
 
 Default execution path on the C-Chain plugin (`~/work/lux/chains/evm`) uses the
-`luxfi/evm/core/parallel` registry. Under cgo, importing `luxfi/cevm` links the
-luxcpp libs and `parallel.SetBackend(AutoEVM)` resolves to CppEVM iff luxfi/evm
+`lux.network/evm/core/parallel` registry. Under cgo, importing `lux.network/cevm` links the
+luxcpp libs and `parallel.SetBackend(AutoEVM)` resolves to CppEVM iff lux.network/evm
 itself is built with `-tags cevm`. Under `!cgo`, GoEVM (geth) is the only path.
 
-The luxfi/evm-side `cevmExecutor.ExecuteTransaction` is currently a stub
+The lux.network/evm-side `cevmExecutor.ExecuteTransaction` is currently a stub
 (returns nil → falls back to geth interpreter); completing it to dispatch into
-`cevm.ExecuteBlockV3` is a luxfi/evm-repo change, not done here.
+`cevm.ExecuteBlockV3` is a lux.network/evm-repo change, not done here.
 
 ## PQ finality
 

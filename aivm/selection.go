@@ -43,8 +43,8 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
+	"lux.network/crypto"
+	"lux.network/geth/common"
 )
 
 // drawFromEligible is the PURE beacon draw: a Fisher–Yates partial shuffle of

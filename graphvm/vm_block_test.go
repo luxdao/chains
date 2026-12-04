@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 )
 
 // initVM initializes a fresh G-Chain VM the way the node does, with the given

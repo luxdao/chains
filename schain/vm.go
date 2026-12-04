@@ -7,7 +7,7 @@
 // PutManifest mutation enters the mempool, the proposer drains it into a block,
 // every validator deterministically applies it to a per-block version layer
 // during Verify, and the block COMMITS the version layer to the chain's database
-// (zapdb via the luxfi/database interface) in exactly ONE atomic batch at
+// (zapdb via the lux.network/database interface) in exactly ONE atomic batch at
 // Accept. A manifest is durable — and GetManifest returns it — only after
 // Accept.
 //
@@ -36,18 +36,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/timer/mockable"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	"lux.network/timer/mockable"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 
-	"github.com/luxfi/chains/schain/pinning"
-	"github.com/luxfi/chains/schain/state"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/pinning"
+	"lux.network/chains/schain/state"
+	"lux.network/chains/schain/txs"
 )
 
 var (

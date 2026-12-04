@@ -20,7 +20,7 @@
 // volume + streams the needle and returns SubmitResult.Fid) plugs in HERE, behind
 // this identical interface — see the M2 PLUG POINT note on Volume. Keeping the
 // seam in chains/schain (rather than importing the hanzoai/s3 module into the
-// luxfi/chains module) respects the org/module boundary while proving the exact
+// lux.network/chains module) respects the org/module boundary while proving the exact
 // data model the real client will satisfy.
 package object
 

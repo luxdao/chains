@@ -14,7 +14,7 @@ package mpcvm
 // signature should be.
 //
 // Everything above this file speaks in ceremonies; everything below it is
-// github.com/luxfi/threshold. The MessageRouter is the seam: the executor
+// lux.network/threshold. The MessageRouter is the seam: the executor
 // drives a per-party protocol.Handler and the router moves that handler's
 // opaque messages to the other parties (transport.go).
 
@@ -23,15 +23,15 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/luxfi/log"
-	"github.com/luxfi/threshold/pkg/ecdsa"
-	"github.com/luxfi/threshold/pkg/math/curve"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/pool"
-	"github.com/luxfi/threshold/pkg/protocol"
+	"lux.network/log"
+	"lux.network/threshold/pkg/ecdsa"
+	"lux.network/threshold/pkg/math/curve"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/pool"
+	"lux.network/threshold/pkg/protocol"
 
-	"github.com/luxfi/threshold/protocols/cmp"
-	cmpconfig "github.com/luxfi/threshold/protocols/cmp/config"
+	"lux.network/threshold/protocols/cmp"
+	cmpconfig "lux.network/threshold/protocols/cmp/config"
 )
 
 // MessageRouter carries one ceremony's protocol messages between parties. It
@@ -209,7 +209,7 @@ type ECDSASignature struct {
 
 // ecdsaSigToWrapper converts a threshold-library ECDSA signature into the wire
 // wrapper as canonical Ethereum r(32)‖s(32)‖v(1): low-S normalised, so it
-// verifies under luxfi/crypto secp256k1.VerifySignature and on-chain ecrecover.
+// verifies under lux.network/crypto secp256k1.VerifySignature and on-chain ecrecover.
 func ecdsaSigToWrapper(sig *ecdsa.Signature) (*ECDSASignature, error) {
 	if sig == nil {
 		return nil, fmt.Errorf("mpcvm: nil signature")

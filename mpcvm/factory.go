@@ -4,9 +4,9 @@
 package mpcvm
 
 import (
-	"github.com/luxfi/constants"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/manager"
+	"lux.network/constants"
+	"lux.network/log"
+	"lux.network/vm/manager"
 )
 
 var _ manager.Factory = (*Factory)(nil)
@@ -17,7 +17,7 @@ var _ manager.Factory = (*Factory)(nil)
 // A vmID is an immutable one-way door: it is baked into the CreateChainTx at
 // genesis, it is the plugin binary's filename, and it is what the P-Chain stores
 // forever. Every declaration of it must agree, so there is exactly one — this
-// alias — and it points at the single source of truth in luxfi/constants.
+// alias — and it points at the single source of truth in lux.network/constants.
 //
 // This VM previously declared a private `thresholdvm` literal here that matched
 // no other declaration in the stack. Per LP-7050 the thresholdvm package was

@@ -63,8 +63,8 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
 )
 
 // BatchRecoverSenders recovers the sender address for every transaction in
@@ -162,7 +162,7 @@ func BatchRecoverSenders(txs types.Transactions, signer types.Signer) ([]common.
 // v MUST be normalised to {0, 1} (the recovery id) — legacy txs encode v as
 // 27/28 or {35..} with chain-id, EIP-155 txs encode it as 27 + chain_id*2,
 // modern (typed) txs already use {0, 1}. We mirror the per-signer logic in
-// luxfi/geth/core/types/transaction_signing.go {modern,EIP155,Homestead,Frontier}Signer.Sender.
+// lux.network/geth/core/types/transaction_signing.go {modern,EIP155,Homestead,Frontier}Signer.Sender.
 func rawSig(signer types.Signer, tx *types.Transaction) (r, s *big.Int, v byte, err error) {
 	V, R, S := tx.RawSignatureValues()
 	if R == nil || S == nil || V == nil {

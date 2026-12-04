@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/mpcvm"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/chains/mpcvm"
+	"lux.network/vm/rpc/runtime"
 )
 
 // The `version` subcommand prints the id the binary must be INSTALLED as, not

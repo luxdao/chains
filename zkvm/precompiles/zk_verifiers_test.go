@@ -12,8 +12,8 @@ import (
 
 	"github.com/consensys/gnark-crypto/ecc/bn254"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/precompile/starkfri"
+	"lux.network/ids"
+	"lux.network/precompile/starkfri"
 )
 
 func TestGroth16VerifierGas(t *testing.T) {

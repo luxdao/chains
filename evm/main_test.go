@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/evm/plugin/evm"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/version"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/constants"
+	"lux.network/evm/plugin/evm"
+	"lux.network/ids"
+	"lux.network/version"
+	"lux.network/vm/rpc/runtime"
 )
 
 // canonicalVMIDCB58 is C-Chain's vmID in the encoding the node's plugin
@@ -27,7 +27,7 @@ import (
 // instead of silently producing a chain no node can start.
 const canonicalVMIDCB58 = "mgj786NP7uDwBCcq6YwThhaN8FLyybkCa4zBWTQbNgmK6k9A6"
 
-// C-Chain's id is the one in luxfi/constants and nothing else. A vmID is an
+// C-Chain's id is the one in lux.network/constants and nothing else. A vmID is an
 // immutable one-way door: baked into the CreateChainTx at genesis, stored by
 // the P-Chain forever, and the filename the plugin is installed under.
 func TestTheVMIDIsCanonicalAndStable(t *testing.T) {
@@ -67,7 +67,7 @@ func TestVersionNamesTheIdTheBinaryMustBeInstalledAs(t *testing.T) {
 }
 
 // The EVM version printed is the VM's own, not a literal beside it. This used
-// to print a hardcoded "Lux-EVM/1.0.0" while luxfi/evm carried its own
+// to print a hardcoded "Lux-EVM/1.0.0" while lux.network/evm carried its own
 // plugin/evm.Version; the two agreed only by never being looked at together.
 func TestTheVersionIsTheVMsOwn(t *testing.T) {
 	want, err := (&evm.VM{}).Version(context.Background())

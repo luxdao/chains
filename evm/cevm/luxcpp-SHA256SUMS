@@ -1,6 +1,6 @@
 # luxcpp prebuilt-tarball SHA-256 sums.
 # Format: <hex sha256>  <asset filename>
-# Populate when luxfi/luxcpp publishes release tarballs.
+# Populate when lux.network/luxcpp publishes release tarballs.
 # Asset name pattern: luxcpp-<version>-<platform>-<arch>.tar.gz
 #   platforms: darwin, linux
 #   archs: amd64, arm64

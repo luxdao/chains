@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/ids"
+	"lux.network/zap"
 )
 
 // Native-ZAP struct-is-wire for F-Chain (fhevm). No hand-rolled big-endian, no

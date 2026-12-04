@@ -8,7 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 // security.go — the attested message for a security crossing.

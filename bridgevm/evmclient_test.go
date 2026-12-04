@@ -18,13 +18,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/common/hexutil"
-	"github.com/luxfi/geth/core/types"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/crypto"
+	"lux.network/geth/common"
+	"lux.network/geth/common/hexutil"
+	"lux.network/geth/core/types"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // The EVM client is where this chain touches money: it is the thing that

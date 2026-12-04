@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/chains/quantumvm/quantum"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	luxvm "github.com/luxfi/vm"
+	"lux.network/chains/quantumvm/quantum"
+	"lux.network/ids"
+	"lux.network/log"
+	luxvm "lux.network/vm"
 )
 
 var (

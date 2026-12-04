@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/log"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/pool"
-	cmpconfig "github.com/luxfi/threshold/protocols/cmp/config"
+	"lux.network/crypto/secp256k1"
+	"lux.network/log"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/pool"
+	cmpconfig "lux.network/threshold/protocols/cmp/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -102,7 +102,7 @@ func runSignViaTransport(
 
 // TestNativeTransport_CrossValidatorDKGAndSign proves a 2-of-3 DKG + threshold
 // sign complete through the native MessageRouter transport, agree on one group
-// key, and produce a signature that verifies under luxfi/crypto secp256k1 — the
+// key, and produce a signature that verifies under lux.network/crypto secp256k1 — the
 // same verification the M-Chain and B-Chain use.
 func TestNativeTransport_CrossValidatorDKGAndSign(t *testing.T) {
 	if testing.Short() {

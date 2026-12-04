@@ -32,11 +32,11 @@ import (
 	"errors"
 	"testing"
 
-	mldsa65 "github.com/luxfi/crypto/pq/mldsa/mldsa65"
-	"github.com/luxfi/ids"
+	mldsa65 "lux.network/crypto/pq/mldsa/mldsa65"
+	"lux.network/ids"
 
-	"github.com/luxfi/chains/schain/pinning"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/pinning"
+	"lux.network/chains/schain/txs"
 )
 
 // testIdentityChainID is the chain id the test validator NodeIDs are derived under

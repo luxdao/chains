@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/crypto/mldsa"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/crypto/mldsa"
+	"lux.network/ids"
 )
 
 // Transaction types. Each is a MUTATING operation that may only take effect

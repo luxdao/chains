@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Service provides JSON-RPC endpoints for BridgeVM:

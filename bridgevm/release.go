@@ -25,10 +25,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	ethereum "github.com/luxfi/geth"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/internal/bridgeattest"
+	ethereum "lux.network/geth"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 var (

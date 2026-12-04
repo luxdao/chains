@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/luxfi/ai/pkg/aivm"
-	"github.com/luxfi/ai/pkg/attestation"
+	"lux.network/ai/pkg/aivm"
+	"lux.network/ai/pkg/attestation"
 )
 
 // Service provides AIVM RPC service

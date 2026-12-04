@@ -38,7 +38,7 @@ longer exist.
 
 So M-Chain never carries a bare threshold number. Genesis states
 `"policy": "3-of-5"`, it decodes to a `quorum.Policy`, and the degree is
-obtained **only** by calling `Policy.Degree()`. `luxfi/threshold/pkg/quorum` is
+obtained **only** by calling `Policy.Degree()`. `lux.network/threshold/pkg/quorum` is
 the one place K and t are allowed to meet.
 
 M-Chain additionally requires `2K > N` (`types.HasUniqueQuorum`). CGGMP21 is
@@ -107,6 +107,6 @@ every node ending on the same state root.
 | `block.go` | the verified state transition |
 | `wire.go` | native-ZAP struct-is-wire encodings |
 | `transport.go` | gossip router (production) + in-process mesh (tests) |
-| `executor.go` | drives `luxfi/threshold` protocol handlers |
+| `executor.go` | drives `lux.network/threshold` protocol handlers |
 | `types/` | shared ceremony state machine and the `2K > N` custody floor |
 | `fhe/` | TFHE helpers retained for the F-Chain handoff |

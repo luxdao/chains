@@ -4,16 +4,16 @@
 package bridgevm
 
 import (
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
+	"lux.network/chains/chain"
+	"lux.network/constants"
+	"lux.network/ids"
 )
 
 // VMID identifies B-Chain: cross-chain settlement.
 //
 // It is an immutable one-way door — the node resolves a plugin binary by this
 // id, so a chain created under one value can never be served by a binary
-// answering to another. It is therefore taken from luxfi/constants and nowhere
+// answering to another. It is therefore taken from lux.network/constants and nowhere
 // else; a private literal beside the shared one is two declarations of a value
 // that must be one.
 var VMID = constants.BridgeVMID

@@ -12,11 +12,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/zap"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	vmcore "lux.network/vm"
+	"lux.network/zap"
 )
 
 // TestPricingRefusesAnUnknownOperation proves every pricing entry point fails

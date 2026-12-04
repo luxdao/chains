@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/chains/quantumvm/config"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
+	"lux.network/chains/quantumvm/config"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
 	"github.com/stretchr/testify/require"
 )
 

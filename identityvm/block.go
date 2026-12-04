@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/chain"
+	"lux.network/consensus/core/choices"
+	"lux.network/database"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 var _ chain.Block = (*Block)(nil)

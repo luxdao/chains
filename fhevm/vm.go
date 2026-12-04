@@ -9,7 +9,7 @@
 // no FHE secret key, and no decryption share; see state.go for the
 // structurally-enforced invariant.
 //
-// The FHE runtime itself is github.com/luxfi/chains/mpcvm/fhe, and F reuses it
+// The FHE runtime itself is lux.network/chains/mpcvm/fhe, and F reuses it
 // rather than restating it: F's records embed the runtime's types, and F's
 // public parameters come from the runtime's threshold configuration. What F
 // does NOT reuse is the runtime's Registry, and the reason is consensus. The
@@ -30,7 +30,7 @@
 // Mutating operations take effect only through fee-settled consensus blocks
 // (block.go), priced by a per-scheme gas schedule (gas.go) and burned from the
 // payer's on-chain balance via the native fee settlement primitive
-// (github.com/luxfi/chains/fee).
+// (lux.network/chains/fee).
 package fhevm
 
 import (
@@ -49,15 +49,15 @@ import (
 	"github.com/gorilla/rpc/v2"
 	grjson "github.com/gorilla/rpc/v2/json"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/timer/mockable"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/timer/mockable"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 )
 
 const (
@@ -67,7 +67,7 @@ const (
 	VMName = "fhevm"
 
 	// Database namespaces. Records are JSON; balances live under the fee
-	// ledger's own namespace (github.com/luxfi/chains/fee).
+	// ledger's own namespace (lux.network/chains/fee).
 	CiphertextPrefix = "ct:"
 	PermitPrefix     = "pm:"
 	DecryptPrefix    = "dr:"

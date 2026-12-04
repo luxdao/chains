@@ -1,14 +1,14 @@
 [
-  {"vm": "evm",          "image": "ghcr.io/luxfi/chains/evm",          "cgo": "1"},
-  {"vm": "schain",       "image": "ghcr.io/luxfi/chains/schain",       "cgo": "0"},
-  {"vm": "aivm",         "image": "ghcr.io/luxfi/chains/aivm",         "cgo": "0"},
-  {"vm": "bridgevm",     "image": "ghcr.io/luxfi/chains/bridgevm",     "cgo": "0"},
-  {"vm": "graphvm",      "image": "ghcr.io/luxfi/chains/graphvm",      "cgo": "0"},
-  {"vm": "identityvm",   "image": "ghcr.io/luxfi/chains/identityvm",   "cgo": "0"},
-  {"vm": "keyvm",        "image": "ghcr.io/luxfi/chains/keyvm",        "cgo": "0"},
-  {"vm": "oraclevm",     "image": "ghcr.io/luxfi/chains/oraclevm",     "cgo": "0"},
-  {"vm": "quantumvm",    "image": "ghcr.io/luxfi/chains/quantumvm",    "cgo": "0"},
-  {"vm": "relayvm",      "image": "ghcr.io/luxfi/chains/relayvm",      "cgo": "0"},
-  {"vm": "mpcvm",  "image": "ghcr.io/luxfi/chains/mpcvm",  "cgo": "0"},
-  {"vm": "zkvm",         "image": "ghcr.io/luxfi/chains/zkvm",         "cgo": "0"}
+  {"vm": "evm",          "image": "oci.hanzo.ai/luxdao/chains/evm",          "cgo": "1"},
+  {"vm": "schain",       "image": "oci.hanzo.ai/luxdao/chains/schain",       "cgo": "0"},
+  {"vm": "aivm",         "image": "oci.hanzo.ai/luxdao/chains/aivm",         "cgo": "0"},
+  {"vm": "bridgevm",     "image": "oci.hanzo.ai/luxdao/chains/bridgevm",     "cgo": "0"},
+  {"vm": "graphvm",      "image": "oci.hanzo.ai/luxdao/chains/graphvm",      "cgo": "0"},
+  {"vm": "identityvm",   "image": "oci.hanzo.ai/luxdao/chains/identityvm",   "cgo": "0"},
+  {"vm": "keyvm",        "image": "oci.hanzo.ai/luxdao/chains/keyvm",        "cgo": "0"},
+  {"vm": "oraclevm",     "image": "oci.hanzo.ai/luxdao/chains/oraclevm",     "cgo": "0"},
+  {"vm": "quantumvm",    "image": "oci.hanzo.ai/luxdao/chains/quantumvm",    "cgo": "0"},
+  {"vm": "relayvm",      "image": "oci.hanzo.ai/luxdao/chains/relayvm",      "cgo": "0"},
+  {"vm": "mpcvm",  "image": "oci.hanzo.ai/luxdao/chains/mpcvm",  "cgo": "0"},
+  {"vm": "zkvm",         "image": "oci.hanzo.ai/luxdao/chains/zkvm",         "cgo": "0"}
 ]

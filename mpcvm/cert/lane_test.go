@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/mpcvm/types"
+	"lux.network/chains/mpcvm/types"
 )
 
 // dispatch records what a stubVerifier was handed, so a test can assert not

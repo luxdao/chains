@@ -8,8 +8,8 @@ import (
 	"encoding/binary"
 	"sort"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // CIPHERTEXT-BODY INVARIANT (the F-Chain's reason to exist).
@@ -43,7 +43,7 @@ import (
 // a denylist cannot be complete — so it is kept as a tripwire for new types,
 // not relied on.
 //
-// The records embed the FHE runtime's own types (github.com/luxfi/chains/
+// The records embed the FHE runtime's own types (lux.network/chains/
 // mpcvm/fhe) so the chain and the runtime speak one vocabulary. F owns the
 // PERSISTENCE, because persistence in a chain is consensus: every field F
 // writes is derived from the accepting block (its timestamp, its transactions)

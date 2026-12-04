@@ -17,15 +17,15 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 	"github.com/stretchr/testify/require"
 
-	aicore "github.com/luxfi/ai/pkg/aivm"
-	"github.com/luxfi/ai/pkg/attestation"
+	aicore "lux.network/ai/pkg/aivm"
+	"lux.network/ai/pkg/attestation"
 )
 
 // initWith starts a VM with an explicit config blob, for the branches that only

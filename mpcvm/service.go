@@ -11,13 +11,13 @@
 // from the methods *VM already implements, and *VM is asserted to satisfy all
 // three at the bottom of this file (the compatibility bridge). The physical
 // VM split — moving each surface's implementation onto its own package
-// (github.com/luxfi/chains/mpcvm implementing MPCService, .../fhevm
+// (lux.network/chains/mpcvm implementing MPCService, .../fhevm
 // implementing FHEService) behind these exact interfaces — is the follow-up;
 // until then the one *VM backs all three surfaces and the M-Chain / F-Chain
 // runtime adapters (runtime/{m,f}_chain_adapter.go) delegate to it.
 //
 // Layering mirrors the primitive-library stack that already exists upstream
-// (github.com/luxfi/threshold is consumed by github.com/luxfi/mpc; FHE ⊥ MPC):
+// (lux.network/threshold is consumed by lux.network/mpc; FHE ⊥ MPC):
 //
 //   - ThresholdService — PURE threshold primitives: DKG, committee formation,
 //     key/committee lookup. The substrate the other two consume. Owns no
@@ -35,8 +35,8 @@ package mpcvm
 import (
 	"context"
 
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // ThresholdService is the pure threshold-primitive surface — the substrate

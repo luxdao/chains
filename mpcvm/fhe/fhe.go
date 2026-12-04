@@ -5,7 +5,7 @@
 
 // Package fhe provides FHE operations for ThresholdVM.
 // This file provides pure Go CPU implementation when CGO is not available.
-// All operations use the luxfi/lattice library which provides optimized
+// All operations use the lux.network/lattice library which provides optimized
 // NTT and polynomial operations in pure Go.
 package fhe
 
@@ -14,8 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/luxfi/lattice/v7/ring"
-	"github.com/luxfi/log"
+	"lux.network/lattice/v7/ring"
+	"lux.network/log"
 )
 
 // FHEAccelerator provides FHE operations using pure Go lattice library.

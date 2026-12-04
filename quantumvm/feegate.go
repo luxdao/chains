@@ -6,8 +6,8 @@ package quantumvm
 import (
 	"fmt"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/ids"
 )
 
 // Per LP-0130 §6, Q-Chain has NO user-payable blockspace: finality-cert

@@ -9,11 +9,11 @@ import (
 	"encoding/binary"
 	"errors"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/consensus/engine/dag/vertex"
-	"github.com/luxfi/ids"
+	"lux.network/consensus/core/choices"
+	"lux.network/consensus/engine/dag/vertex"
+	"lux.network/ids"
 
-	"github.com/luxfi/ai/pkg/aivm"
+	"lux.network/ai/pkg/aivm"
 )
 
 var _ vertex.DAGVM = (*VM)(nil)

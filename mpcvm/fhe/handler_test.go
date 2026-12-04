@@ -8,9 +8,9 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/warp"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/warp"
 	"github.com/stretchr/testify/require"
 )
 

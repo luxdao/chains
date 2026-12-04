@@ -18,9 +18,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
 )
 
 // Block is a unit of state change a Store can accept: an identity, a place in

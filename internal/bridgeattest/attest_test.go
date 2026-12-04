@@ -8,8 +8,8 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto"
+	"lux.network/crypto/secp256k1"
 )
 
 // katTransfer is the frozen known-answer vector. The SAME vector is asserted on

@@ -4,9 +4,9 @@
 package chain
 
 import (
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/constants"
+	"lux.network/ids"
 )
 
 // Fee is what a chain charges to admit a user transaction, and the check that
@@ -15,7 +15,7 @@ import (
 // It is a DECLARATION at the boundary, orthogonal to settlement: this says
 // what the chain costs to submit to, while the actual per-operation debit and
 // burn happen inside consensus against the payer's on-chain balance
-// (github.com/luxfi/chains/fee). A chain declares one of these at Initialize;
+// (lux.network/chains/fee). A chain declares one of these at Initialize;
 // the node's boot-time fee.Validate reads it.
 //
 // The zero Fee admits nothing, so a chain that forgets to declare one refuses

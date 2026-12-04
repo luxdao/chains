@@ -11,8 +11,8 @@
 #
 # In a source-tree build (~/work/lux/chains/evm/cevm/) ${SRCDIR}/../../../../
 # resolves to ~/work/, so the libs live at ~/work/luxcpp/.
-# In a module-cache build it resolves to $GOMODCACHE/github.com/luxfi/, so the
-# libs must live at $GOMODCACHE/github.com/luxfi/luxcpp/. This script targets
+# In a module-cache build it resolves to $GOMODCACHE/lux.network/, so the
+# libs must live at $GOMODCACHE/lux.network/luxcpp/. This script targets
 # whichever location is "above" $SRCDIR.
 #
 # Idempotent: skips when libs already present.
@@ -65,7 +65,7 @@ if [[ -z "${LUXCPP_FORCE:-}" && -f "$HEADERS" && -f "$LIB" ]]; then
 fi
 
 ASSET="luxcpp-$VERSION-$PLATFORM-$ARCH.tar.gz"
-URL="https://github.com/luxfi/luxcpp/releases/download/$VERSION/$ASSET"
+URL="https://github.com/luxdao/luxcpp/releases/download/$VERSION/$ASSET"
 SUMS_FILE="$SCRIPT_DIR/luxcpp-SHA256SUMS"
 
 mkdir -p "$TARGET"
@@ -79,7 +79,7 @@ if command -v curl >/dev/null 2>&1; then
 fetch-luxcpp.sh: download failed for $URL.
 This usually means the luxcpp release tarball for $PLATFORM-$ARCH is not
 yet published. Workarounds:
-  1. Build from source: clone github.com/luxfi/luxcpp into $TARGET and
+  1. Build from source: clone lux.network/luxcpp into $TARGET and
      run its CMake build (see luxcpp/cevm/README.md).
   2. Set LUXCPP_VERSION to a known-published tag.
 EOF

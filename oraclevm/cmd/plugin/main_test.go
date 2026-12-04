@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/oraclevm"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/chain"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/chains/oraclevm"
+	"lux.network/log"
+	"lux.network/vm/chain"
+	"lux.network/vm/rpc/runtime"
 )
 
 // The `version` subcommand prints the id the binary must be INSTALLED as, not
@@ -42,7 +42,7 @@ func TestVersionNamesTheIdTheBinaryMustBeInstalledAs(t *testing.T) {
 
 // The version printed is the VM's own answer, not a literal beside it. The
 // plugin used to print a hardcoded "Oracle-VM/1.0.0" while the VM reported its
-// own number from luxfi/oracle; bumping either left the two disagreeing, and
+// own number from lux.network/oracle; bumping either left the two disagreeing, and
 // the one an operator reads is the plugin's.
 func TestTheVersionIsTheVMsOwn(t *testing.T) {
 	raw, err := (&oraclevm.Factory{}).New(log.Root())

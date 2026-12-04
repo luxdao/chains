@@ -6,7 +6,7 @@ package mpcvm
 import (
 	"fmt"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Caller is a chain whose identity the TRANSPORT authenticated.

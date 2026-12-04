@@ -11,14 +11,14 @@ package aivm
 // re-derive to the same intent_id here. quorum_wire_test.go asserts the exact
 // bytes (length + golden keccak) so any drift is caught at build time.
 //
-// keccak256 is luxfi/crypto.Keccak256 — the canonical keccak in the Lux stack
+// keccak256 is lux.network/crypto.Keccak256 — the canonical keccak in the Lux stack
 // (the same primitive geth-side code uses), so a digest computed here equals one
 // computed on the C side bit-for-bit.
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
+	"lux.network/crypto"
+	"lux.network/geth/common"
 )
 
 // Domain separators (raw UTF-8 bytes, no length prefix — concatenated verbatim).

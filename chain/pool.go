@@ -8,7 +8,7 @@ import (
 	"errors"
 	"sync"
 
-	vmcore "github.com/luxfi/vm"
+	vmcore "lux.network/vm"
 )
 
 // Pool is what a chain has waiting for a block: the queue, in the order it

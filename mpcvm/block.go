@@ -38,12 +38,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/threshold/pkg/party"
+	"lux.network/consensus/core/choices"
+	"lux.network/crypto/secp256k1"
+	"lux.network/database"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/threshold/pkg/party"
 )
 
 // Operation kinds recorded on M-Chain.

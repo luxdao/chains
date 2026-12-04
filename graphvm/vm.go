@@ -16,16 +16,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
-	"github.com/luxfi/warp"
+	"lux.network/chains/fee"
+	"lux.network/database"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
+	"lux.network/warp"
 
-	"github.com/luxfi/version"
+	"lux.network/version"
 )
 
 var (

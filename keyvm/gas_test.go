@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 // TestGas_PerAlgorithmDistinct proves the audit fix: ML-KEM encapsulation,

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/relayvm"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/chain"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/chains/relayvm"
+	"lux.network/log"
+	"lux.network/vm/chain"
+	"lux.network/vm/rpc/runtime"
 )
 
 // The `version` subcommand prints the id the binary must be INSTALLED as, not
@@ -42,7 +42,7 @@ func TestVersionNamesTheIdTheBinaryMustBeInstalledAs(t *testing.T) {
 
 // The version printed is the VM's own answer, not a literal beside it. The
 // plugin used to print a hardcoded "Relay-VM/1.0.0" while the VM answered with
-// its own "1.0.0" from luxfi/relay; the two agreed by coincidence, and the
+// its own "1.0.0" from lux.network/relay; the two agreed by coincidence, and the
 // first bump of either would have left the one an operator reads — the
 // plugin's — wrong.
 func TestTheVersionIsTheVMsOwn(t *testing.T) {

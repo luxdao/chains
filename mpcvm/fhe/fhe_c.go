@@ -19,9 +19,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/lattice/v7/ring"
-	"github.com/luxfi/log"
+	"lux.network/accel"
+	"lux.network/lattice/v7/ring"
+	"lux.network/log"
 )
 
 // FHEAccelerator provides GPU-accelerated FHE operations for ThresholdVM.

@@ -11,13 +11,13 @@ import (
 	"math/big"
 	"sync"
 
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/lattice/v7/core/rlwe"
-	"github.com/luxfi/lattice/v7/multiparty"
-	mpckks "github.com/luxfi/lattice/v7/multiparty/mpckks"
-	"github.com/luxfi/lattice/v7/schemes/ckks"
-	"github.com/luxfi/log"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/lattice/v7/core/rlwe"
+	"lux.network/lattice/v7/multiparty"
+	mpckks "lux.network/lattice/v7/multiparty/mpckks"
+	"lux.network/lattice/v7/schemes/ckks"
+	"lux.network/log"
 )
 
 // ThresholdConfig contains configuration for threshold FHE decryption

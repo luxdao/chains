@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/crypto/bls"
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/crypto/bls"
+	"lux.network/database"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 var (

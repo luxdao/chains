@@ -6,7 +6,7 @@ package registry
 import (
 	"fmt"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // RuntimeVerifier is the node-side ChainVerifier used at VM Initialize. It is a REAL

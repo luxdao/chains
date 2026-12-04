@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/threshold/pkg/quorum"
 )
 
 func newCeremony() Ceremony {

@@ -24,8 +24,8 @@ import (
 	"fmt"
 	"math/big"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/ids"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/ids"
 )
 
 var (

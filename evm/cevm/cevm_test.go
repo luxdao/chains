@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/luxfi/geth/core/types"
+	"lux.network/geth/core/types"
 )
 
 // Tests in this file run under every build. They cover the parts of the API

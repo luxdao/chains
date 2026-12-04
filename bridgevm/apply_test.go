@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/chains/chain"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 )
 
 // TestABlockThatCannotCommitReleasesNothing is the defect this chain had.

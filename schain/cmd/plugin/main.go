@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/luxfi/chains/schain"
-	"github.com/luxfi/log"
-	"github.com/luxfi/sys/ulimit"
-	"github.com/luxfi/vm/rpc"
+	"lux.network/chains/schain"
+	"lux.network/log"
+	"lux.network/sys/ulimit"
+	"lux.network/vm/rpc"
 )
 
 func main() {

@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // Service is the F-Chain JSON-RPC surface. Mutating operations are submitted as
@@ -23,7 +23,7 @@ import (
 //
 // Two of the methods report the FHE RUNTIME's configuration rather than F's
 // ledger — the public parameters and the seated committee — and those answer in
-// the runtime's own reply types (github.com/luxfi/chains/mpcvm/fhe), so a client
+// the runtime's own reply types (lux.network/chains/mpcvm/fhe), so a client
 // that understands the runtime understands F. The rest describe F's ledger and
 // answer in F's own views. That is the whole rule: runtime types for runtime
 // facts, F's views for F's records.

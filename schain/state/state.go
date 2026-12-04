@@ -15,7 +15,7 @@
 // A Put therefore stages into the version layer during block processing and
 // becomes durable ONLY when the VM commits the batch at Accept — the exact
 // commit discipline dexvm/state/state.go follows. This package never imports the
-// zapdb engine directly; it speaks only the luxfi/database interface, so the VM
+// zapdb engine directly; it speaks only the lux.network/database interface, so the VM
 // is free to swap the backing store.
 package state
 
@@ -28,8 +28,8 @@ import (
 
 	"golang.org/x/crypto/sha3"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
+	"lux.network/database"
+	"lux.network/ids"
 )
 
 var (

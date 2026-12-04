@@ -14,7 +14,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // CeremonyState is the position of a ceremony in the shared state
@@ -119,7 +119,7 @@ type Ceremony struct {
 // Degree returns t, the polynomial degree the underlying protocol is
 // parameterised with, for this ceremony's policy. It is the ONLY conversion
 // from the operator's k-of-n to the protocol's t, and it lives in
-// luxfi/threshold/pkg/quorum so the whole stack shares one answer.
+// lux.network/threshold/pkg/quorum so the whole stack shares one answer.
 //
 // For 3-of-5 this is 2: any 3 shares reconstruct, any 2 do not. Passing 3 to
 // cmp.Keygen instead would build a degree-3 key that needs 4 signers — a

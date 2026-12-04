@@ -6,9 +6,9 @@ package aivm
 import (
 	"fmt"
 
-	"github.com/luxfi/ai/pkg/aivm"
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/constants"
+	"lux.network/ai/pkg/aivm"
+	"lux.network/chains/fee"
+	"lux.network/constants"
 )
 
 // newFeePolicy returns the canonical A-Chain FeePolicy. A-Chain accepts

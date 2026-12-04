@@ -11,12 +11,12 @@ import (
 	"testing"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/database/memdb"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 	"github.com/stretchr/testify/require"
 )
 

@@ -14,8 +14,8 @@ package mpcvm
 import (
 	"sync"
 
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/protocol"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/protocol"
 )
 
 // mesh is a shared in-memory bus for one ceremony inside one process.

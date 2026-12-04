@@ -14,14 +14,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/log"
-	"github.com/luxfi/threshold/pkg/ecdsa"
-	"github.com/luxfi/threshold/pkg/math/curve"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/pool"
-	"github.com/luxfi/threshold/pkg/protocol"
-	"github.com/luxfi/threshold/protocols/cmp"
+	"lux.network/crypto/secp256k1"
+	"lux.network/log"
+	"lux.network/threshold/pkg/ecdsa"
+	"lux.network/threshold/pkg/math/curve"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/pool"
+	"lux.network/threshold/pkg/protocol"
+	"lux.network/threshold/protocols/cmp"
 )
 
 func newExecutor(t *testing.T) *ProtocolExecutor {
@@ -119,7 +119,7 @@ func TestACeremonyWithNoTimeLeftDoesNotRun(t *testing.T) {
 // -----------------------------------------------------------------------------
 
 // The one encoding M-Chain stores and every verifier reads: r(32) ‖ s(32) ‖
-// v(1), low-S normalised, so it verifies under luxfi/crypto and under an
+// v(1), low-S normalised, so it verifies under lux.network/crypto and under an
 // on-chain ecrecover without either side re-deriving anything.
 func TestASignatureIsStoredInTheEncodingEveryVerifierReads(t *testing.T) {
 	_, groupPub, degree := realShare(t)

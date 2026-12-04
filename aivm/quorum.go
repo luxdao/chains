@@ -9,7 +9,7 @@ package aivm
 // kept separate so the agreement function is a pure, total, deterministic
 // primitive.
 
-import "github.com/luxfi/geth/common"
+import "lux.network/geth/common"
 
 // plurality returns the most-common hash and its count. Deterministic tie-break:
 // among hashes tied for the max count the big-endian-smallest hash wins, so

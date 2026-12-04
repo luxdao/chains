@@ -7,20 +7,20 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
-	"github.com/luxfi/vm/vms/types/fee"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
+	"lux.network/vm/vms/types/fee"
 )
 
 // feegate.go states that a caller constructing a VM through this shim
 // "transitively gets the NoUserTxPolicy{}". That is a claim about a value in
 // another repo, held here only in prose.
 //
-// luxfi/oracle's own feegate test builds `&VM{feePolicy: fee.NoUserTxPolicy{}}`
+// lux.network/oracle's own feegate test builds `&VM{feePolicy: fee.NoUserTxPolicy{}}`
 // — it assigns the field it then reads, so it passes unchanged if Initialize
 // stops pinning the policy. This starts from the Factory the node uses, runs
 // the real Initialize, and reads the policy back. It is the shim's claim, so

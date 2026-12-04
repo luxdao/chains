@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/mpcvm/fhe"
-	"github.com/luxfi/ids"
+	"lux.network/chains/mpcvm/fhe"
+	"lux.network/ids"
 )
 
 // TestSyntacticVerify_AcceptsWellFormed establishes the baseline every

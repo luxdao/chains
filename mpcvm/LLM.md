@@ -24,7 +24,7 @@ It is immutable once a chain is created with it, and it must agree in **all** of
 
 | where | what |
 |---|---|
-| `luxfi/constants` | `vm_ids.go` `MPCVMID` |
+| `lux.network/constants` | `vm_ids.go` `MPCVMID` |
 | `node/genesis/builder` | `registry.go` M-Chain row |
 | `node/node` | `vms.go` `OptionalVMs` (plugin-only; never link in-process) |
 | `node/Dockerfile` | plugin build `-o`, the build-verify list, the runtime `COPY` |

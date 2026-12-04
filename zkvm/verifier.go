@@ -11,8 +11,8 @@ import (
 	"math/big"
 	"sync"
 
-	"github.com/luxfi/log"
-	"github.com/luxfi/precompile/starkfri"
+	"lux.network/log"
+	"lux.network/precompile/starkfri"
 
 	"github.com/consensys/gnark-crypto/ecc/bn254"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"

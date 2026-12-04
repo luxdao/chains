@@ -37,7 +37,7 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 // CIntent is a committed C-Chain inference intent delivered to A-Chain across the

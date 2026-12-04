@@ -7,12 +7,12 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // asset_golden_test.go is the registry side of the CANONICAL cross-home golden KAT
 // (MED-1). It asserts that registry.DeriveAssetID reproduces the EXACT 32-byte AssetID
-// bytes that dex.DeriveAssetID asserts in luxfi/dex pkg/dex (assetid_test.go,
+// bytes that dex.DeriveAssetID asserts in lux.network/dex pkg/dex (assetid_test.go,
 // AssetIDGoldenVectors). The two homes derive the SAME id from the SAME fields by sharing
 // the byte-identical preimage discipline (domain tag "lux:dex:asset:v1", length-prefixed
 // SHA-256 fold, wire-pinned kind bytes). Pinning the IDENTICAL expected bytes in BOTH

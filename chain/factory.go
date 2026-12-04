@@ -4,8 +4,8 @@
 package chain
 
 import (
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/manager"
+	"lux.network/log"
+	"lux.network/vm/manager"
 )
 
 // Factory builds one chain's VM. The zero VM is the whole of it: a VM gets its

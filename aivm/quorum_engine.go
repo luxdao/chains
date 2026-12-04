@@ -11,7 +11,7 @@ package aivm
 // THIS is "the AI task quorum-settlement state machine living in A-Chain". It is
 // the same proven commit-reveal quorum engine that ran as a C-Chain EVM
 // precompile (hanzo-evm/precompile/aiquorum), re-expressed in A-Chain types
-// (luxfi/geth/common + luxfi/crypto + holiman/uint256) and freed of the EVM
+// (lux.network/geth/common + lux.network/crypto + holiman/uint256) and freed of the EVM
 // precompile framing. The settlement RESULT — did >= threshold selected, bonded
 // stakes submit the same output_hash under the same ModelSpec — is what A-Chain
 // consensus agrees on; validators never run the model. The quorum is over
@@ -26,7 +26,7 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 // Protocol bounds. minN forbids trivial self-quorums; 3 is the smallest set

@@ -4,7 +4,7 @@ The CGO bridge to the C++ EVM in `~/work/luxcpp/cevm`. Selected at link time
 via build tags from `chains/evm/backend_{cgo,nocgo}.go`.
 
 This is **not** a standalone VM. It is the GPU-accelerated execution backend
-for C-Chain when built with `LUX_CGO=1`. The pure-Go fallback (`luxfi/geth`)
+for C-Chain when built with `LUX_CGO=1`. The pure-Go fallback (`lux.network/geth`)
 is used when `LUX_CGO=0`.
 
 ## Layout
@@ -37,7 +37,7 @@ When CGO is enabled and luxcpp libs are available:
 
 ## Provenance
 
-Folded into `chains/evm` from the previously-standalone `luxfi/cevm` repo on
+Folded into `chains/evm` from the previously-standalone `lux.network/cevm` repo on
 2026-04-30. cevm is internal-only — no operator daemon. C-Chain runs in luxd.
 See `~/work/lux/chains/PLUGGABLE.md` for the canonicalization pattern that
 governs the rest of the chain VMs.

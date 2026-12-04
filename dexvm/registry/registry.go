@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // RiskTier is an operator-assigned risk classification for an asset. It is metadata

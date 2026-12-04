@@ -10,7 +10,7 @@
 //
 // The D-Chain slot is the case that motivated this package. Its id is the ASCII
 // name "dexvm" zero-padded to 32 bytes, and the artifact that fills it is
-// luxfi/dex cmd/dexd — the matcher VM that runs the order book inside consensus.
+// lux.network/dex cmd/dexd — the matcher VM that runs the order book inside consensus.
 // This module used to ship a SECOND binary for that same slot: a proxy whose wire
 // spoke clob_* while the venue answered dex_*. It loaded, reported healthy, and
 // answered nothing — a failure that reads as a working node. The proxy is gone;
@@ -32,7 +32,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // dSlot is the canonical D-Chain VM id, derived rather than pasted: a chain's
@@ -164,7 +164,7 @@ func stringLit(node ast.Node) (string, bool) {
 }
 
 // TestClaimsNoDChainSlot asserts no package in this module declares the D-Chain
-// VM id. The D VM is not here: it is luxfi/dex cmd/dexd, which the node Dockerfile
+// VM id. The D VM is not here: it is lux.network/dex cmd/dexd, which the node Dockerfile
 // builds straight into the slot. A declaration of this id inside chains is a
 // package positioning itself to be installed over the real matcher.
 //
@@ -176,7 +176,7 @@ func TestClaimsNoDChainSlot(t *testing.T) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if id, ok := vmIDLiteral(n); ok && id == dSlot {
 				t.Errorf("%s declares the canonical D-Chain VM id. That slot belongs to "+
-					"luxfi/dex cmd/dexd; a second artifact for it replaces the matcher "+
+					"lux.network/dex cmd/dexd; a second artifact for it replaces the matcher "+
 					"with whatever this package serves", path)
 			}
 			if s, ok := stringLit(n); ok && s == cb58 {
@@ -191,7 +191,7 @@ func TestClaimsNoDChainSlot(t *testing.T) {
 // TestCarriesNoDeadDexWire asserts this module declares no clob_* wire method.
 //
 // A VM in the D slot is reachable only through the names it answers. The venue
-// registers dex_* (luxfi/dex pkg/zapwire); clob_* was the deleted proxy's wire and
+// registers dex_* (lux.network/dex pkg/zapwire); clob_* was the deleted proxy's wire and
 // matches nothing on either side. Names that match nothing are precisely what made
 // the proxy dangerous: the node loads, health passes, and every order is a no-op.
 func TestCarriesNoDeadDexWire(t *testing.T) {
@@ -232,7 +232,7 @@ func TestPublishesNoDChainImage(t *testing.T) {
 	for _, img := range images {
 		if img.VM == slotName {
 			t.Errorf("the release matrix publishes %q as %s — that binary loads into the "+
-				"canonical D-Chain slot %s, which luxfi/dex cmd/dexd already fills",
+				"canonical D-Chain slot %s, which lux.network/dex cmd/dexd already fills",
 				img.VM, img.Image, dSlot)
 		}
 	}

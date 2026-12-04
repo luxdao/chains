@@ -13,12 +13,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/math/curve"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/protocols/cmp/config"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/crypto/secp256k1"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/math/curve"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/protocols/cmp/config"
 )
 
 // The release worker: what leaves the chain, and under what authority.

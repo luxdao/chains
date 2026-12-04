@@ -19,8 +19,8 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
+	"lux.network/crypto"
+	"lux.network/geth/common"
 )
 
 // ReceiptVersion is the wire version stamped into every receipt (the u16be

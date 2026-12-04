@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/ids"
 )
 
 // TestFeeSettledThroughConsensus is the headline proof that a K-Chain key

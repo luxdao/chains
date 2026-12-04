@@ -8,9 +8,9 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/luxfi/log"
+	"lux.network/log"
 
-	"github.com/luxfi/database"
+	"lux.network/database"
 )
 
 // nullifierPrefix keys the spent set. A nullifier record is the height of the

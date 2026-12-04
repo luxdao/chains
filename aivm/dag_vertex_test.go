@@ -6,8 +6,8 @@ package aivm
 import (
 	"testing"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/ids"
+	"lux.network/consensus/core/choices"
+	"lux.network/ids"
 )
 
 func TestAIVertexConflicts_SameJobID(t *testing.T) {

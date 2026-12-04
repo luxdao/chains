@@ -20,7 +20,7 @@
 // package that both the M-Chain VM and the node import. Never duplicated, never
 // able to drift.
 //
-// The package is deliberately dependency-free (stdlib + luxfi/crypto/secp256k1),
+// The package is deliberately dependency-free (stdlib + lux.network/crypto/secp256k1),
 // so importing it costs a node nothing.
 //
 // The domain tag, field order, digest layout and signature encoding are FROZEN.
@@ -34,7 +34,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 // Domain is the attestation domain this package defines. mpcvm registers it in

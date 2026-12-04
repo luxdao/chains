@@ -11,7 +11,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 func katCrossing() SecurityCrossing {

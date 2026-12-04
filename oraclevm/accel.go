@@ -6,7 +6,7 @@ package oraclevm
 import (
 	"errors"
 
-	"github.com/luxfi/accel"
+	"lux.network/accel"
 )
 
 // ErrNilVM is returned by NewAccelHost when there is no VM to wrap. A host
@@ -19,7 +19,7 @@ var ErrNilVM = errors.New("oraclevm: nil VM")
 // batch verification of oracle aggregation signatures, threshold
 // commitments, and feed proofs.
 //
-// chains/oraclevm re-exports luxfi/oracle/vm.VM as a type alias, so we
+// chains/oraclevm re-exports lux.network/oracle/vm.VM as a type alias, so we
 // cannot add a field to VM directly. AccelHost gives the operator an
 // explicit composition point: build the VM, wrap it with NewAccelHost,
 // and route GPU ops via host.Session().

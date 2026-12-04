@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/crypto/mldsa"
-	"github.com/luxfi/log"
+	"lux.network/accel"
+	"lux.network/crypto/mldsa"
+	"lux.network/log"
 )
 
 var (
@@ -53,7 +53,7 @@ type QuantumSignature struct {
 
 // MLDSAValidatorKey is the per-validator ML-DSA identity key used by the Q-Chain
 // (chains/quantumvm) to attest individual round digests. It is NOT the Corona
-// threshold share -- that lives in luxfi/threshold/protocols/corona and feeds
+// threshold share -- that lives in lux.network/threshold/protocols/corona and feeds
 // the Q-witness aggregation in consensus/protocol/quasar.
 type MLDSAValidatorKey struct {
 	Version    uint32

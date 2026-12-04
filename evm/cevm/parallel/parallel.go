@@ -1,37 +1,37 @@
 // Copyright (C) 2025-2026, Lux Industries Inc. All rights reserved.
 // See the file LICENSE for licensing terms.
 
-// Package parallel — cevm BlockExecutor for github.com/luxfi/evm.
+// Package parallel — cevm BlockExecutor for lux.network/evm.
 //
 // LP-108 (2026-05-04) ENSURE step: the per-tx TransactionExecutor
-// abstraction in luxfi/evm/core/parallel was the wrong shape for
+// abstraction in lux.network/evm/core/parallel was the wrong shape for
 // cevm. cevm.ExecuteBlock is block-batched; the per-tx wrapper
-// in luxfi/evm/core/parallel/backend_cevm.go always returned
-// (nil, nil). This package implements luxfi/evm/core/parallel's
+// in lux.network/evm/core/parallel/backend_cevm.go always returned
+// (nil, nil). This package implements lux.network/evm/core/parallel's
 // BlockExecutor interface (whole-block) which is the natural shape
 // for cevm dispatch.
 //
-// The implementation lives WITH cevm (not in luxfi/evm) so the
-// import direction is correct: luxfi/evm declares the interface;
-// luxfi/chains/evm/cevm/parallel imports luxfi/evm to satisfy it.
+// The implementation lives WITH cevm (not in lux.network/evm) so the
+// import direction is correct: lux.network/evm declares the interface;
+// lux.network/chains/evm/cevm/parallel imports lux.network/evm to satisfy it.
 //
 // # Wiring
 //
 // Explicit, and it has to stay explicit:
 //
 //	import (
-//	    "github.com/luxfi/evm/core/parallel"
-//	    cevmparallel "github.com/luxfi/chains/evm/cevm/parallel"
-//	    "github.com/luxfi/chains/evm/cevm"
+//	    "lux.network/evm/core/parallel"
+//	    cevmparallel "lux.network/chains/evm/cevm/parallel"
+//	    "lux.network/chains/evm/cevm"
 //	)
 //	parallel.RegisterExecutor(&cevmparallel.Executor{
 //	    CevmBackend: cevm.GPUMetal,
 //	    Threads:     0,
 //	})
 //
-// luxfi/evm/core/parallel holds ONE executor: RegisterExecutor is a plain
+// lux.network/evm/core/parallel holds ONE executor: RegisterExecutor is a plain
 // assignment to a package variable, so a second call replaces the first with
-// no complaint. luxfi/evm's own cevmShadowExecutor takes that slot from an
+// no complaint. lux.network/evm's own cevmShadowExecutor takes that slot from an
 // init() when the binary is built with -tags cevm. A package that registered
 // itself on import would therefore replace a consensus-gated applier with this
 // one, depending only on link order — so this package has no init().
@@ -58,16 +58,16 @@ import (
 	"os"
 	"strings"
 
-	"github.com/luxfi/crypto/backend"
-	evmparallel "github.com/luxfi/evm/core/parallel"
-	"github.com/luxfi/evm/core/state"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
-	"github.com/luxfi/geth/core/vm"
-	ethparams "github.com/luxfi/geth/params"
-	log "github.com/luxfi/log"
+	"lux.network/crypto/backend"
+	evmparallel "lux.network/evm/core/parallel"
+	"lux.network/evm/core/state"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
+	"lux.network/geth/core/vm"
+	ethparams "lux.network/geth/params"
+	log "lux.network/log"
 
-	"github.com/luxfi/chains/evm/cevm"
+	"lux.network/chains/evm/cevm"
 )
 
 // ErrGPUEVMRequired is the sentinel ExecuteBlock returns when the cevm
@@ -121,7 +121,7 @@ func declineBlock(reason string, blockNumber, txIndex uint64) ([]*types.Receipt,
 	return nil, nil
 }
 
-// Executor is a luxfi/evm/core/parallel.BlockExecutor that dispatches
+// Executor is a lux.network/evm/core/parallel.BlockExecutor that dispatches
 // every block to cevm.ExecuteBlock in one cgo call.
 type Executor struct {
 	// CevmBackend selects the cevm execution lane:

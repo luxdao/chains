@@ -13,7 +13,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Manifest is the on-disk, per-network declaration of the REAL assets and markets

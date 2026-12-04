@@ -7,11 +7,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	upstream "github.com/luxfi/relay/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/log"
+	upstream "lux.network/relay/vm"
+	"lux.network/vm/chain"
 )
 
 // canonicalVMIDCB58 is R-Chain's vmID in the encoding the node's plugin
@@ -26,11 +26,11 @@ const canonicalVMIDCB58 = "sP6dLqrrBR9w3soP18fbJ3YzZecZdD7DDdfH2cFhhLq7Hy9bz"
 
 // The three declarations of R-Chain's vmID must be one value.
 //
-// luxfi/relay declares its own private literal, `ids.ID{'r','e','l','a','y',
-// 'v','m'}` at vm/factory.go. luxfi/constants declares RelayVMID. They agree
+// lux.network/relay declares its own private literal, `ids.ID{'r','e','l','a','y',
+// 'v','m'}` at vm/factory.go. lux.network/constants declares RelayVMID. They agree
 // today and nothing in either repo makes them. This repo builds the plugin
 // binary whose FILENAME is that id, so this is the layer where the agreement
-// is checked; if luxfi/relay's literal ever moves, a node would look for a
+// is checked; if lux.network/relay's literal ever moves, a node would look for a
 // plugin under one name while genesis named the other, and the chain would
 // simply never appear.
 func TestVMID_IsCanonicalAndStable(t *testing.T) {
@@ -38,7 +38,7 @@ func TestVMID_IsCanonicalAndStable(t *testing.T) {
 		t.Fatalf("VMID = %s, want constants.RelayVMID = %s", VMID, constants.RelayVMID)
 	}
 	if VMID != upstream.VMID {
-		t.Fatalf("VMID = %s, but luxfi/relay/vm.VMID = %s\n"+
+		t.Fatalf("VMID = %s, but lux.network/relay/vm.VMID = %s\n"+
 			"The upstream private literal has drifted from constants.RelayVMID.\n"+
 			"The plugin binary this repo builds is named after constants; the VM\n"+
 			"inside it believes the other value.", VMID, upstream.VMID)
@@ -47,8 +47,8 @@ func TestVMID_IsCanonicalAndStable(t *testing.T) {
 		t.Fatalf("VMID CB58 = %q, want %q\n"+
 			"A vmID cannot change after a chain is created with it. If this is an\n"+
 			"intentional pre-launch change, every declaration must move together:\n"+
-			"  luxfi/constants  vm_ids.go RelayVMID\n"+
-			"  luxfi/relay      vm/factory.go VMID\n"+
+			"  lux.network/constants  vm_ids.go RelayVMID\n"+
+			"  lux.network/relay      vm/factory.go VMID\n"+
 			"  chains/relayvm   relayvm.go, this test",
 			got, canonicalVMIDCB58)
 	}

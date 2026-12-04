@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/log"
+	"lux.network/database/memdb"
+	"lux.network/log"
 )
 
 // =============================================================================

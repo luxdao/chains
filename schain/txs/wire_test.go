@@ -15,7 +15,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // TestPutManifestWireRoundTrip proves a PutManifestTx round-trips through the ZAP

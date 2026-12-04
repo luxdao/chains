@@ -10,9 +10,9 @@ import (
 
 	"crypto/sha256"
 
-	"github.com/luxfi/log"
+	"lux.network/log"
 
-	"github.com/luxfi/database"
+	"lux.network/database"
 )
 
 // rootKey holds the committed state root.

@@ -26,7 +26,7 @@
 //     providers). TEE never CHANGES the trust root — only reduces
 //     latency-to-finality for already-bonded providers.
 //
-// The TEE path (luxfi/ai/pkg/attestation) is OPTIONAL across all modes.
+// The TEE path (lux.network/ai/pkg/attestation) is OPTIONAL across all modes.
 // Setting RequireTEEAttestation=true is a deployment policy choice for
 // permissioned/regulated deployments; the public-chain default is
 // VerificationMode=ModeOptimistic + RequireTEEAttestation=false.
@@ -49,22 +49,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/timer/mockable"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/accel"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	"lux.network/timer/mockable"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/consensus/engine/dag/vertex"
-	"github.com/luxfi/version"
+	"lux.network/chains/fee"
+	"lux.network/consensus/engine/dag/vertex"
+	"lux.network/version"
 
-	"github.com/luxfi/ai/pkg/aivm"
-	"github.com/luxfi/ai/pkg/attestation"
+	"lux.network/ai/pkg/aivm"
+	"lux.network/ai/pkg/attestation"
 )
 
 var (
@@ -215,7 +215,7 @@ type VM struct {
 	// the factory; safe to be nil in tests.
 	accel *accel.VMSession
 
-	// Core AI VM from luxfi/ai package
+	// Core AI VM from lux.network/ai package
 	core *aivm.VM
 
 	// view is what an ACCEPTING block writes through: a versiondb over db,
