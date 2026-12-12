@@ -425,6 +425,18 @@ func TestParamsGovernedMonotonicAndBounded(t *testing.T) {
 	}
 }
 
+// uniformSum is what replayAll charges for epochs epochs under p.
+func uniformSum(p poai.Params, epochs int) *uint256.Int {
+	budget := poai.EpochBudget(0, p.EraEpochs)
+	pay := poai.Payout(&budget, &p.Ceiling, uint32(big), big*100, big*100)
+	return new(uint256.Int).Mul(&pay, uint256.NewInt(uint64(epochs)))
+}
+
+// allowReplay admits chain with the pin of a uniform epochs-epoch replay.
+func (r *rig) allowReplay(chain uint64, p poai.Params, epochs int) {
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(chain, true, ReplayPin{Epochs: uint32(epochs), Cumulative: *uniformSum(p, epochs)})))
+}
+
 func replayAll(r *rig, chain uint64, p poai.Params, epochs int) *uint256.Int {
 	sum := new(uint256.Int)
 	budget := poai.EpochBudget(0, p.EraEpochs)
@@ -439,7 +451,7 @@ func replayAll(r *rig, chain uint64, p poai.Params, epochs int) *uint256.Int {
 func TestReplayInOrderThenAnchorMustEqualTheSum(t *testing.T) {
 	p := wide()
 	r := newRigP(t, netDev, p)
-	r.allow(devAddr)
+	r.allowReplay(devAddr, p, 3)
 	sum := replayAll(r, devAddr, p, 3)
 	if n, got := r.em.Replay(devAddr); n != 3 || !got.Eq(sum) {
 		t.Fatalf("replay %d %v", n, got.Dec())
@@ -478,7 +490,7 @@ func TestReplayInOrderThenAnchorMustEqualTheSum(t *testing.T) {
 func TestReplayGapReorderRepeatAndFutureRefused(t *testing.T) {
 	p := wide()
 	r := newRigP(t, netDev, p)
-	r.allow(devAddr)
+	r.allowReplay(devAddr, p, 3)
 	rep := func(ts uint64, e uint32) error {
 		return r.replay(ts, ReplayPayload(devAddr, e, uint32(big), big*100))
 	}
@@ -511,7 +523,7 @@ func TestReplayGapReorderRepeatAndFutureRefused(t *testing.T) {
 
 func TestReplayCeilingBindsWhenRequestsAreFew(t *testing.T) {
 	r := newRig(t, netDev)
-	r.allow(devAddr)
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, ReplayPin{Epochs: 1, Cumulative: *uint256.NewInt(10_000_000_000_000_000_000)})))
 	r.must(r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, 10, 1000)))
 	if _, s := r.em.Replay(devAddr); s.Uint64() != 10*1_000_000_000_000_000_000 {
 		t.Fatalf("ceiling x requests, got %v", s.Dec())
@@ -632,7 +644,7 @@ func TestDevnetSupersedeVoidsOldRecordsAndPendingClaims(t *testing.T) {
 func TestRestartPersistence(t *testing.T) {
 	p := wide()
 	r := newRigP(t, netDev, p)
-	r.allow(devAddr)
+	r.allowReplay(devAddr, p, 2)
 	sum := replayAll(r, devAddr, p, 2)
 	a := anchorFor(devAddr, sum, 2)
 	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
@@ -744,7 +756,7 @@ func TestEmissionRootFoldsIntoReceiptRoot(t *testing.T) {
 func TestAgreesWithReferenceLedger(t *testing.T) {
 	p := wide()
 	r := newRigP(t, netDev, p)
-	r.allow(devAddr)
+	r.allowReplay(devAddr, p, 2)
 	sum := replayAll(r, devAddr, p, 2)
 	a := anchorFor(devAddr, sum, 2)
 	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
@@ -777,7 +789,7 @@ func TestAgreesWithReferenceLedger(t *testing.T) {
 func TestReplayedEpochsAreClosedAndAnchorNamesTheSpan(t *testing.T) {
 	p := wide()
 	r := newRigP(t, netDev, p)
-	r.allow(devAddr)
+	r.allowReplay(devAddr, p, 2)
 	sum := replayAll(r, devAddr, p, 2)
 	// the anchor must name exactly the epochs replayed
 	for _, n := range []uint32{0, 1, 3} {
@@ -813,8 +825,8 @@ func TestReplayedEpochsAreClosedAndAnchorNamesTheSpan(t *testing.T) {
 func TestChainsReplayingTheSameEpochShareItsBudget(t *testing.T) {
 	p := wide()
 	r := newRigP(t, netDev, p)
-	r.allow(devAddr)
-	r.allow(96369)
+	r.allowReplay(devAddr, p, 1)
+	r.allowReplay(96369, p, 1)
 	budget := poai.EpochBudget(0, p.EraEpochs)
 	// the first chain's replay of epoch 0 already takes the whole budget
 	r.must(r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, uint32(big), big*100)))
