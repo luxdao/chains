@@ -83,14 +83,14 @@ func TestParamsEpochsAreExactlyPlusOneAndEveryEpochIsServed(t *testing.T) {
 		t.Fatalf("skip accepted: %v", err)
 	}
 	p.Epoch = 2
-	p.EraEpochs = 96
+	p.EraEpochs = 2922
 	r.must(r.do(t0+50, r.gov, OpUpdateParams, p.Marshal()))
 	g, at, err := r.em.ParamsAt(1)
 	if err != nil || g.Epoch != 1 || at != t0 {
 		t.Fatalf("epoch 1: %+v %d %v", g, at, err)
 	}
 	q, at, err := r.em.ParamsAt(2)
-	if err != nil || q.EraEpochs != 96 || at != t0+50 {
+	if err != nil || q.EraEpochs != 2922 || at != t0+50 {
 		t.Fatalf("epoch 2: %+v %d %v", q, at, err)
 	}
 	if _, _, err := r.em.ParamsAt(3); err == nil {
@@ -104,11 +104,11 @@ func TestEraTakesParamsInForceAtItsBoundary(t *testing.T) {
 	era1 := t0 + poai.Default(t0).EraSeconds
 	p := poai.Default(t0)
 	p.Epoch = 2
-	p.EraEpochs = 96
+	p.EraEpochs = 2922
 	// Voted 30 days INTO era 1, before anything has advanced the ledger.
 	r.must(r.do(era1+30*86400, r.gov, OpUpdateParams, p.Marshal()))
 	r.must(r.attestBy(r.att, era1+31*86400, r.settle(1), devAddr, 100))
-	if e := mustEra(r); e.Index != 1 || e.Epochs != 48 {
+	if e := mustEra(r); e.Index != 1 || e.Epochs != poai.DayEpochs {
 		t.Fatalf("era 1 adopted a vote cast after it began: %+v", e)
 	}
 }
