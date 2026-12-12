@@ -5,10 +5,14 @@ package aivm
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -627,4 +631,103 @@ func TestPickBoundsABlockAndLeavesTheRestQueued(t *testing.T) {
 		size += len(o)
 	}
 	require.LessOrEqual(t, size, MaxEmissionBytesPerBlock)
+}
+
+// The Hanzo replay is pinned to the start_proposed ledger of emission-replay
+// (cc283e8), read from a vendored copy whose hash is checked here.
+func TestHanzoReplayPinMatchesTheVendoredLedger(t *testing.T) {
+	raw, err := os.ReadFile("testdata/emission-replay-summary.json")
+	require.NoError(t, err)
+	sum := sha256.Sum256(raw)
+	require.Equal(t, "0fdbb9bb47702d93ae70cc57155fe26a96aeca4dd4a891f428476b5697b41a35", hex.EncodeToString(sum[:]))
+	var s struct {
+		Scenarios map[string]struct {
+			User, Provider, Emitted string
+			Epochs                  uint32
+		} `json:"-"`
+	}
+	_ = s
+	var doc struct {
+		Scenarios map[string]map[string]any `json:"scenarios"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	sc := doc.Scenarios["start_proposed"]
+	user := uint256.MustFromDecimal(sc["user_wei"].(string))
+	prov := uint256.MustFromDecimal(sc["provider_hanzo_wei"].(string))
+	total := new(uint256.Int).Add(user, prov)
+	pin := canonicalPins[36963]
+	require.Equal(t, uint32(sc["epochs"].(float64)), pin.Epochs)
+	require.True(t, total.Eq(&pin.Cumulative), "user %s + provider %s = %s, pinned %s", user.Dec(), prov.Dec(), total.Dec(), pin.Cumulative.Dec())
+	require.True(t, total.Eq(uint256.MustFromDecimal(sc["emitted_wei"].(string))))
+	require.Equal(t, "81314000000000000000000", pin.Cumulative.Dec())
+}
+
+func TestReplayPinIsFixedAtAdmissionAndBindsReplayAndAnchor(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	hanzo := canonicalPins[36963]
+	// Hanzo is admitted with exactly its pin: any other figure is refused.
+	for _, bad := range []ReplayPin{{Epochs: 84, Cumulative: hanzo.Cumulative}, {Epochs: 85}, {Epochs: 85, Cumulative: *uint256.NewInt(1)}, {}} {
+		if err := r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(36963, true, bad)); !errors.Is(err, ErrReplayPin) {
+			t.Fatalf("hanzo admitted with %+v: %v", bad, err)
+		}
+	}
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(36963, true, hanzo)))
+	// A pin once recorded never changes, even through withdrawal and re-admission.
+	r.allowReplay(devAddr, p, 2)
+	other := ReplayPin{Epochs: 2, Cumulative: *new(uint256.Int).Add(uniformSum(p, 2), uint256.NewInt(1))}
+	if err := r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, other)); !errors.Is(err, ErrReplayPin) {
+		t.Fatalf("pin changed: %v", err)
+	}
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, false, ReplayPin{})))
+	if err := r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, other)); !errors.Is(err, ErrReplayPin) {
+		t.Fatalf("pin changed after withdrawal: %v", err)
+	}
+	r.allowReplay(devAddr, p, 2)
+	// The replay cannot pass the pin, and the last epoch must land on it.
+	r2 := newRigP(t, netDev, p)
+	r2.must(r2.do(t0, r2.gov, OpAllowChain, AllowChainPinPayload(79, true, ReplayPin{Epochs: 2, Cumulative: *uint256.NewInt(2_000_000_000_000_000_000)})))
+	r2.must(r2.replay(r2.epochEnd(0, 0), ReplayPayload(79, 0, 1, 100)))
+	if err := r2.replay(r2.epochEnd(0, 1), ReplayPayload(79, 1, 2, 200)); !errors.Is(err, ErrReplayPin) {
+		t.Fatalf("last epoch off the pin: %v", err)
+	}
+	r.must(r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, uint32(big), big*100)))
+	r.must(r.replay(r.epochEnd(0, 1), ReplayPayload(devAddr, 1, uint32(big), big*100)))
+	if err := r.replay(r.epochEnd(0, 2), ReplayPayload(devAddr, 2, uint32(big), big*100)); !errors.Is(err, ErrReplayPin) {
+		t.Fatalf("epoch beyond the pin: %v", err)
+	}
+	// The anchor must carry the pin.
+	_, sum := r.em.Replay(devAddr)
+	bad := anchorFor(devAddr, &sum, 1)
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&bad)); err == nil {
+		t.Fatal("anchor off the pin accepted")
+	}
+	good := anchorFor(devAddr, &sum, 2)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&good)))
+	// A chain admitted with no replay cannot replay at all.
+	r.anchor(77)
+	if err := r.replay(r.epochEnd(0, 0), ReplayPayload(77, 0, 1, 100)); !errors.Is(err, ErrReplayClosed) {
+		t.Fatalf("replay for an anchored chain: %v", err)
+	}
+	r.allow(78)
+	if err := r.replay(r.epochEnd(0, 0), ReplayPayload(78, 0, 1, 100)); !errors.Is(err, ErrReplayPin) {
+		t.Fatalf("replay for an unpinned chain: %v", err)
+	}
+}
+
+func TestLateVoteConsumesItsNonce(t *testing.T) {
+	r := newRig(t, netDev) // three of four
+	r.anchor(devAddr)
+	t1, t2 := r.settle(1), r.settle(2)
+	r.must(r.attest(t0+5, t1, devAddr, 100, 1)) // att, a2, a3: quorum reached
+	r.st.SetState(slotHash(nsTaskTime, t2), h32(uint256.NewInt(t0+5)))
+	n := r.em.Nonce(r.a4.id)
+	r.must(r.attestBy(r.a4, t0+6, t1, devAddr, 100)) // late vote: lands, nonce used
+	if r.em.Nonce(r.a4.id) != n+1 {
+		t.Fatal("late vote left its nonce unused")
+	}
+	if err := r.attestBy(r.a4, t0+6, t1, devAddr, 100); !errors.Is(err, ErrClaimSpent) {
+		t.Fatalf("second late vote: %v", err)
+	}
+	r.must(r.attestBy(r.a4, t0+6, t2, devAddr, 100)) // the next op applies
 }

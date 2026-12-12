@@ -93,6 +93,7 @@ var (
 	ErrRecordVoid        = errors.New("poai: record voided by a superseding anchor")
 	ErrEmissionCorrupt   = errors.New("poai: ledger state inconsistent")
 	ErrEmissionUnknownID = errors.New("poai: unknown record")
+	ErrReplayPin         = errors.New("poai: replay does not match the chain's pin")
 	ErrModelNotAllowed   = errors.New("poai: model spec not approved for emission")
 	ErrSelfDealt         = errors.New("poai: requester is the provider")
 	ErrEmissionQueueFull = errors.New("poai: write queue full")
@@ -148,6 +149,7 @@ var (
 	nsEmitVoid    = []byte("av/poai.void")     // claim voided by a superseding anchor
 	nsEmitSet     = []byte("av/poai.set")      // generation -> concatenated attester public keys
 	nsEmitPub     = []byte("av/poai.pub")      // attester key id -> public key
+	nsEmitPin     = []byte("av/poai.pin")      // chain -> replay pin (epochs | cumulative)
 	nsEmitModel   = []byte("av/poai.model")    // approved model spec -> on
 	nsTaskTime    = []byte("av/task.time")     // per-task settlement block time (unix s)
 )
@@ -786,28 +788,87 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 	return nil
 }
 
-// allowChain admits (or withdraws) a chain id. The A-chain of each network
-// admits only its own chains, so an anchor is accepted only on the ledger of
-// the network it belongs to. Payload: chainId(8) | on(1).
+// ReplayPin is the historic replay a chain is admitted with: the number of
+// day epochs and the total emission they carry. It is fixed when the chain is
+// admitted and can never change, so the replay of a chain is not whatever a
+// quorum asserts later but the figure its admission named.
+type ReplayPin struct {
+	Epochs     uint32
+	Cumulative uint256.Int
+}
+
+// canonicalPins are the replays that are known and cannot be admitted any other
+// way. Hanzo (36963) replays its 85 recorded day epochs, 64,353.8 AI to users
+// and 16,960.2 AI to the provider, 81,314 AI in all (the start_proposed ledger
+// of emission-replay, ledger/summary.json).
+var canonicalPins = map[uint64]ReplayPin{
+	36963: {Epochs: 85, Cumulative: *uint256.MustFromDecimal("81314000000000000000000")},
+}
+
+// allowChain admits (or withdraws) a chain id with its replay pin. The A-chain
+// of each network admits only its own chains, so an anchor is accepted only on
+// the ledger of the network it belongs to. Payload: chainId(8) | on(1) |
+// replayEpochs(4) | cumulative(32). A pin, once recorded for a chain, is never
+// changed; a chain with a canonical pin is admitted with exactly that pin.
 func (e *Emission) allowChain(p []byte) error {
-	if len(p) != 9 || p[8] > 1 {
+	if len(p) != allowChainSize || p[8] > 1 {
 		return ErrEmissionOp
 	}
-	v := common.Hash{}
-	if p[8] == 1 {
-		v = oneHash()
+	chain := binary.BigEndian.Uint64(p)
+	pin := ReplayPin{Epochs: binary.BigEndian.Uint32(p[9:])}
+	pin.Cumulative.SetBytes(p[13:])
+	if p[8] == 0 {
+		if pin.Epochs != 0 || !pin.Cumulative.IsZero() {
+			return ErrEmissionOp
+		}
+		e.st.SetState(slotHash(nsEmitAllow, u64h(chain)), common.Hash{})
+		return nil
 	}
-	e.st.SetState(slotHash(nsEmitAllow, u64h(binary.BigEndian.Uint64(p))), v)
+	if want, ok := canonicalPins[chain]; ok && (want.Epochs != pin.Epochs || !want.Cumulative.Eq(&pin.Cumulative)) {
+		return ErrReplayPin
+	}
+	if old := getBlob(e.st, nsEmitPin, u64h(chain)); old != nil {
+		if !bytes.Equal(old, p[9:]) {
+			return ErrReplayPin
+		}
+	} else {
+		if uint64(pin.Epochs) > e.eraInfo(0).epochs {
+			return ErrReplayPin
+		}
+		putBlob(e.st, nsEmitPin, u64h(chain), p[9:])
+	}
+	e.st.SetState(slotHash(nsEmitAllow, u64h(chain)), oneHash())
 	return nil
 }
 
-// AllowChainPayload is the OpAllowChain payload.
-func AllowChainPayload(chain uint64, on bool) []byte {
-	b := binary.BigEndian.AppendUint64(nil, chain)
-	if on {
-		return append(b, 1)
+const allowChainSize = 8 + 1 + 4 + 32
+
+// Pin is the replay pin a chain was admitted with.
+func (e *Emission) Pin(chain uint64) (ReplayPin, bool) {
+	b := getBlob(e.st, nsEmitPin, u64h(chain))
+	if len(b) != 36 {
+		return ReplayPin{}, false
 	}
-	return append(b, 0)
+	pin := ReplayPin{Epochs: binary.BigEndian.Uint32(b)}
+	pin.Cumulative.SetBytes(b[4:])
+	return pin, true
+}
+
+// AllowChainPayload admits chain with no historic replay.
+func AllowChainPayload(chain uint64, on bool) []byte {
+	return AllowChainPinPayload(chain, on, ReplayPin{})
+}
+
+// AllowChainPinPayload is the OpAllowChain payload. A withdrawal carries a zero pin.
+func AllowChainPinPayload(chain uint64, on bool, pin ReplayPin) []byte {
+	b := binary.BigEndian.AppendUint64(nil, chain)
+	if !on {
+		return append(append(b, 0), make([]byte, 36)...)
+	}
+	b = append(b, 1)
+	b = binary.BigEndian.AppendUint32(b, pin.Epochs)
+	c := pin.Cumulative.Bytes32()
+	return append(b, c[:]...)
 }
 
 func (e *Emission) setRole(voter common.Hash, p []byte) error {
@@ -977,6 +1038,9 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 	if !sum.Eq(&a.Cumulative) || a.ReplayEpochs != n {
 		return ErrAnchorMismatch
 	}
+	if pin, _ := e.Pin(a.ChainID); a.ReplayEpochs != pin.Epochs || !a.Cumulative.Eq(&pin.Cumulative) {
+		return ErrReplayPin
+	}
 	info := e.eraInfo(0)
 	if err := a.Admissible(uint32(info.epochs)); err != nil {
 		return err
@@ -1006,6 +1070,18 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 // vote records key's vote on a tuple and reports whether it is the vote that
 // reaches the threshold. One key votes once per tuple; the threshold is fixed
 // at genesis, so no single key, and not the governor alone, can register work.
+// markVoted records key's single vote on subject under the current attester
+// generation, and refuses a second.
+func (e *Emission) markVoted(kind uint8, subject []byte, key common.Hash) (common.Hash, error) {
+	gen := u64be(e.meta64(mAttGen))
+	vslot := common.BytesToHash(crypto.Keccak256(nsEmitVote, gen, []byte{kind}, subject, key.Bytes()))
+	if isSet(e.st.GetState(vslot)) {
+		return vslot, ErrDuplicateVote
+	}
+	e.st.SetState(vslot, oneHash())
+	return vslot, nil
+}
+
 func (e *Emission) vote(kind uint8, subject, tuple []byte, key common.Hash) (bool, error) {
 	// Votes are scoped to the attester-set generation: a change of the set
 	// voids every open tally, so a removed key's vote never counts and a key
@@ -1061,6 +1137,10 @@ func (e *Emission) replayEpoch(ts uint64, voter common.Hash, b []byte) error {
 	if epoch != next {
 		return ErrReplayOrder
 	}
+	pin, _ := e.Pin(chain)
+	if epoch >= pin.Epochs {
+		return ErrReplayPin
+	}
 	info := e.eraInfo(0)
 	if uint64(epoch) >= info.epochs {
 		return ErrReplayOrder
@@ -1096,6 +1176,10 @@ func (e *Emission) replayEpoch(ts uint64, voter common.Hash, b []byte) error {
 		return ErrEraCapExhausted
 	}
 	newSum := new(uint256.Int).Add(sum, &pay)
+	// The replay never passes its pin and ends exactly on it.
+	if newSum.Gt(&pin.Cumulative) || (epoch+1 == pin.Epochs && !newSum.Eq(&pin.Cumulative)) {
+		return ErrReplayPin
+	}
 	e.setEpoch(0, epoch, 0, ecum)
 	if uint64(epoch)+1 > e.meta64(mReplaySpan) {
 		e.setMeta64(mReplaySpan, uint64(epoch)+1)
@@ -1187,7 +1271,17 @@ func (e *Emission) attest(ts uint64, voter common.Hash, b []byte) error {
 		return ErrTaskNotSettled
 	}
 	claim := e.ClaimOf(task)
-	if getBlob(e.st, nsEmitPend, common.Hash(claim)) != nil {
+	if pend := getBlob(e.st, nsEmitPend, common.Hash(claim)); pend != nil {
+		// A vote that lands after the quorum, for the destination the claim
+		// is bound to, is recorded and consumes its nonce, so a late attester
+		// is never left on a nonce that cannot apply. Anything else is a
+		// second registration.
+		if len(pend) == pendingSize && binary.BigEndian.Uint64(pend) == dest && quality != 0 {
+			if _, err := e.markVoted(OpAttest, b[:32], voter); err != nil {
+				return ErrClaimSpent // this key already voted on the claim
+			}
+			return nil
+		}
 		return ErrClaimSpent
 	}
 	gen := e.generation(dest)
