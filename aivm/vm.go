@@ -127,6 +127,14 @@ type Config struct {
 	// itself holds no date.
 	PoAIGenesisStart uint64 `json:"poaiGenesisStart"`
 
+	// PoAIGovernor and PoAIAttesters seed the emission ledger on a chain that has
+	// none: hex ML-DSA-65 public keys (never private keys) of the governor and of
+	// the attester set. The quorum is QuorumOf(len(PoAIAttesters)). Every node
+	// of the chain carries the same values; once the ledger exists they are
+	// ignored, so a config can never change a live ledger.
+	PoAIGovernor  string   `json:"poaiGovernor,omitempty"`
+	PoAIAttesters []string `json:"poaiAttesters,omitempty"`
+
 	// VerificationMode selects the result-verification strategy.
 	// Default: ModeOptimistic (public-BFT-safe).
 	VerificationMode VerificationMode `json:"verificationMode"`
@@ -364,6 +372,9 @@ func (vm *VM) Initialize(ctx context.Context, init vmcore.Init) error {
 	// CCommitVerifier is installed (SetCommitVerifier), NO intent is treated as
 	// committed and no task can be created from the boundary.
 	vm.initQuorum()
+	if err := vm.seedEmissionFromConfig(); err != nil {
+		return err
+	}
 	if vm.ccv == nil {
 		vm.ccv = VerifierFunc(func(CIntent) error { return ErrIntentNotCommitted })
 	}

@@ -5,6 +5,7 @@ package aivm
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,9 +20,13 @@ import (
 
 	"github.com/holiman/uint256"
 	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
+	"github.com/luxfi/database/memdb"
 	"github.com/luxfi/geth/common"
 	"github.com/luxfi/ids"
+	"github.com/luxfi/log"
 	"github.com/luxfi/precompile/poai"
+	"github.com/luxfi/runtime"
+	vmcore "github.com/luxfi/vm"
 	"github.com/luxfi/warp"
 	"github.com/stretchr/testify/require"
 )
@@ -730,4 +735,113 @@ func TestLateVoteConsumesItsNonce(t *testing.T) {
 		t.Fatalf("second late vote: %v", err)
 	}
 	r.must(r.attestBy(r.a4, t0+6, t2, devAddr, 100)) // the next op applies
+}
+
+// The attestation sent to a destination is the 124-byte record: it carries the
+// anchor's claims root and cumulative as pinned at admission, and round-trips
+// through the wire.
+func TestAnchorAttestationIs124BytesWithTheClaimsRootAndCumulative(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	root := [32]byte{0x35, 0xd5, 0xc5, 0xf3}
+	pin := ReplayPin{Epochs: 2, Cumulative: *uniformSum(p, 2), ClaimsRoot: root}
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, pin)))
+	replayAll(r, devAddr, p, 2)
+	_, sum := r.em.Replay(devAddr)
+	a := anchorFor(devAddr, &sum, 2)
+	a.ClaimsRoot = [32]byte{9}
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)); !errors.Is(err, ErrReplayPin) {
+		t.Fatalf("anchor with another claims root: %v", err)
+	}
+	a.ClaimsRoot = root
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+
+	m, err := r.em.AnchorMessage(devAddr)
+	require.NoError(t, err)
+	require.Len(t, m.Payload, poai.AnchorAttestationSize)
+	require.Equal(t, 124, poai.AnchorAttestationSize)
+	at, err := poai.UnmarshalAnchorAttestation(m.Payload)
+	require.NoError(t, err)
+	require.Equal(t, root, at.ClaimsRoot)
+	require.True(t, at.Cumulative.Eq(&sum))
+	require.Equal(t, uint32(2), at.ReplayEpochs)
+	require.Equal(t, a.Digest(), at.AnchorDigest)
+	require.Equal(t, m.Payload, at.Marshal())
+	// The same figures come back through the Emission read.
+	got, err := r.em.Attestation(devAddr)
+	require.NoError(t, err)
+	require.Equal(t, at, got)
+}
+
+// A chain with no ledger is seeded from its config: public keys only, quorum
+// derived from the set; an existing ledger is never changed by a later config.
+func TestChainConfigSeedsTheLedgerOnce(t *testing.T) {
+	gov := newActor(t, 1)
+	atts := []actor{newActor(t, 2), newActor(t, 4), newActor(t, 6), newActor(t, 7)}
+	cfg := DefaultConfig()
+	cfg.PoAIGovernor = hex.EncodeToString(gov.pub)
+	for _, a := range atts {
+		cfg.PoAIAttesters = append(cfg.PoAIAttesters, hex.EncodeToString(a.pub))
+	}
+	raw, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	db := memdb.New()
+	chain := ids.GenerateTestID()
+	boot := func(c []byte) *VM {
+		vm := &VM{}
+		require.NoError(t, vm.Initialize(context.Background(), vmcore.Init{
+			Runtime:  &runtime.Runtime{ChainID: chain, NetworkID: 96369, Log: log.NewNoOpLogger()},
+			DB:       db,
+			ToEngine: make(chan vmcore.Message, 8),
+			Log:      log.NewNoOpLogger(),
+			Genesis:  []byte(`{"timestamp":0,"version":1,"message":""}`),
+			Config:   c,
+		}))
+		return vm
+	}
+	vm := boot(raw)
+	em := vm.Emission()
+	p, err := em.Params()
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), p.Epoch)
+	require.Equal(t, uint64(1), em.AttesterGeneration())
+	require.Equal(t, uint64(3), em.meta64(mThreshold))
+	require.True(t, em.role(RoleAttester, atts[0].id))
+	require.False(t, em.role(RoleAttester, gov.id))
+	require.NoError(t, vm.Shutdown(context.Background()))
+	// A restart under a different config leaves the ledger as it was.
+	other := newActor(t, 9)
+	cfg.PoAIGovernor = hex.EncodeToString(other.pub)
+	raw2, _ := json.Marshal(cfg)
+	vm2 := boot(raw2)
+	require.Equal(t, uint64(1), vm2.Emission().AttesterGeneration())
+	require.NoError(t, vm2.Shutdown(context.Background()))
+	// A set below four keys fails Initialize.
+	cfg.PoAIAttesters = cfg.PoAIAttesters[:3]
+	raw3, _ := json.Marshal(cfg)
+	bad := &VM{}
+	require.Error(t, bad.Initialize(context.Background(), vmcore.Init{
+		Runtime: &runtime.Runtime{ChainID: ids.GenerateTestID(), NetworkID: 96369, Log: log.NewNoOpLogger()},
+		DB:      memdb.New(), ToEngine: make(chan vmcore.Message, 8), Log: log.NewNoOpLogger(),
+		Genesis: []byte(`{"timestamp":0,"version":1,"message":""}`), Config: raw3,
+	}))
+}
+
+// The attestation for the published genesis claim root satisfies the
+// destination's wire and room rules (precompile v0.19.29 applyAnchor): exact
+// 124 bytes, ReplayEpochs within the era, Cumulative within ReplayRoom.
+func TestAttestationForTheGenesisClaimRootFitsTheDestinationRules(t *testing.T) {
+	root := [32]byte{0x38, 0x8a, 0x77, 0xf7, 0x1d, 0x91, 0x41, 0x21, 0xd2, 0x17, 0x9a, 0xa9, 0x89, 0x0f, 0x74, 0x1d,
+		0x9f, 0x13, 0x7a, 0x48, 0x52, 0xac, 0x08, 0xf4, 0x13, 0x01, 0xde, 0xd6, 0xc1, 0x4c, 0x89, 0xf4}
+	cum, _ := uint256.FromDecimal("81314000000000000000000")
+	p := poai.Default(1789776000)
+	at := poai.AnchorAttestation{ChainID: 36963, Generation: 1, SeqFloor: 1, Era: 0, ReplayEpochs: 85, ClaimsRoot: root, Cumulative: *cum}
+	b := at.Marshal()
+	require.Len(t, b, 124)
+	got, err := poai.UnmarshalAnchorAttestation(b)
+	require.NoError(t, err)
+	require.Equal(t, at, got)
+	require.LessOrEqual(t, got.ReplayEpochs, p.EraEpochs)
+	room := poai.ReplayRoom(got.Era, p.EraEpochs, got.ReplayEpochs)
+	require.False(t, got.Cumulative.Gt(&room), "cumulative exceeds the destination's replay room")
 }

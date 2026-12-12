@@ -101,7 +101,7 @@ func (r *rig) allow(chain uint64) {
 }
 
 func anchorFor(chain uint64, cum *uint256.Int, replayEpochs ...uint32) poai.Anchor {
-	a := poai.Anchor{ChainID: chain, GenesisHash: [32]byte{1}, StateRoot: [32]byte{2}, ClaimsRoot: [32]byte{3},
+	a := poai.Anchor{ChainID: chain, GenesisHash: [32]byte{1}, StateRoot: [32]byte{2}, ClaimsRoot: [32]byte{},
 		ReplayLedger: [32]byte{4}, SupplyTable: [32]byte{5}}
 	if cum != nil {
 		a.Cumulative.Set(cum)

@@ -31,12 +31,14 @@ package aivm
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"github.com/holiman/uint256"
 	"github.com/luxfi/database"
 	"github.com/luxfi/database/versiondb"
 	"github.com/luxfi/geth/common"
 	"github.com/luxfi/precompile/poai"
+	"strings"
 	"time"
 )
 
@@ -360,6 +362,27 @@ func (vm *VM) initQuorum() {
 	vm.view = versiondb.New(vm.db)
 	vm.qstate = NewDBState(vm.db)
 	vm.qledger = newStateLedger(vm.qstate)
+}
+
+// seedEmissionFromConfig initialises the emission ledger from the chain's
+// config when it has no ledger yet. A malformed key set fails Initialize.
+func (vm *VM) seedEmissionFromConfig() error {
+	c := vm.config
+	if c.PoAIGovernor == "" || NewEmission(vm.qstate, vm.networkID, vm.chainID).ready() == nil {
+		return nil
+	}
+	dec := func(h string) ([]byte, error) { return hex.DecodeString(strings.TrimPrefix(h, "0x")) }
+	gov, err := dec(c.PoAIGovernor)
+	if err != nil {
+		return fmt.Errorf("aivm: poaiGovernor: %w", err)
+	}
+	keys := make([][]byte, len(c.PoAIAttesters))
+	for i, h := range c.PoAIAttesters {
+		if keys[i], err = dec(h); err != nil {
+			return fmt.Errorf("aivm: poaiAttesters[%d]: %w", i, err)
+		}
+	}
+	return vm.SeedEmission(KeyID(gov), vm.DefaultEmissionParams(), keys, uint32(QuorumOf(uint64(len(keys)))))
 }
 
 // chainIDFromString derives a stable 32-byte chain id from a label. Deterministic
