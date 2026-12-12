@@ -37,6 +37,7 @@ package aivm
 //     moves only eras that have not begun.
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 
@@ -92,6 +93,8 @@ var (
 	ErrRecordVoid        = errors.New("poai: record voided by a superseding anchor")
 	ErrEmissionCorrupt   = errors.New("poai: ledger state inconsistent")
 	ErrEmissionUnknownID = errors.New("poai: unknown record")
+	ErrModelNotAllowed   = errors.New("poai: model spec not approved for emission")
+	ErrSelfDealt         = errors.New("poai: requester is the provider")
 	ErrEmissionQueueFull = errors.New("poai: write queue full")
 	ErrEmissionExpired   = errors.New("poai: operation expired")
 	ErrDuplicateVote     = errors.New("poai: attester already voted on this tuple")
@@ -111,6 +114,7 @@ const (
 	OpAllowChain      uint8 = 6 // governor: admit a chain id to this A-chain's ledger
 	OpIssue           uint8 = 7 // issue the Record of a registered claim once its epoch closed
 	OpReplay          uint8 = 8 // back-dated epoch of historic work, before the chain's anchor
+	OpAllowModel      uint8 = 9 // governor: approve a model spec for emission (default deny)
 )
 
 // Roles an authority key may hold. The governor is singular and set at Init;
@@ -142,6 +146,7 @@ var (
 	nsEmitVote    = []byte("av/poai.vote")     // (tuple digest, attester) -> voted
 	nsEmitTally   = []byte("av/poai.tally")    // tuple digest -> distinct votes
 	nsEmitVoid    = []byte("av/poai.void")     // claim voided by a superseding anchor
+	nsEmitModel   = []byte("av/poai.model")    // approved model spec -> on
 	nsTaskTime    = []byte("av/task.time")     // per-task settlement block time (unix s)
 )
 
@@ -155,6 +160,7 @@ const (
 	mParamsEpoch
 	mReplaySpan // epochs 0..span-1 of era 0 are replayed and closed to live work
 	mThreshold  // distinct attesters that must agree on a tuple
+	mAttesters  // size of the attester set
 )
 
 // Emission is a handle on the ledger. It carries no state of its own.
@@ -325,18 +331,32 @@ func (e *Emission) replay(chain uint64) (next uint32, sum *uint256.Int) {
 
 // Init seeds the ledger once, at genesis. governor is the KeyID of the
 // authority that the DAO's governance bridge acts through. p.GenesisStart is
-// the start of era 0. threshold is how many distinct attester keys must sign the
-// same tuple before work is registered; it is fixed at genesis.
-func (e *Emission) Init(governor common.Hash, p poai.Params, threshold uint32) error {
+// the start of era 0. attesters is the genesis attester set and threshold how many of them
+// must sign the same tuple before work is registered; the threshold is fixed at
+// genesis and the set changes only by a vote of the set itself.
+func (e *Emission) Init(governor common.Hash, p poai.Params, attesters []common.Hash, threshold uint32) error {
 	if isSet(e.meta(mInit)) {
 		return ErrEmissionInit
 	}
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	if !isSet(governor) || threshold == 0 {
-		return ErrEmissionAuth
+	// The quorum is a strict majority of the set and at least two keys, and the
+	// governor is not in it: no one key, and not the key that sets the rules,
+	// can register work alone.
+	n := uint64(len(attesters))
+	if !isSet(governor) || threshold < 2 || uint64(threshold) > n || 2*uint64(threshold) <= n {
+		return ErrBadRole
 	}
+	seen := map[common.Hash]bool{}
+	for _, a := range attesters {
+		if !isSet(a) || a == governor || seen[a] {
+			return ErrBadRole
+		}
+		seen[a] = true
+		e.st.SetState(slotHashAddr(nsEmitRole, a, common.BytesToAddress([]byte{RoleAttester})), oneHash())
+	}
+	e.setMeta64(mAttesters, n)
 	e.setMeta64(mThreshold, uint64(threshold))
 	e.setMeta(mInit, oneHash())
 	e.setMeta(mGovernor, governor)
@@ -482,7 +502,17 @@ func SignOp(sk *mldsa65.PrivateKey, pub []byte, netID uint32, chain ids.ID, kind
 const MaxOpSize = 16 * 1024
 
 // MaxPendingEmission caps the buffered write queue.
-const MaxPendingEmission = 1024
+const MaxPendingEmission = 256
+
+// MaxOpWindow bounds how far ahead an op may be dated.
+const MaxOpWindow = 3600
+
+// A block carries at most this many emission ops and bytes of them, far under
+// the block size cap, so no queue can make a block unbuildable.
+const (
+	MaxEmissionOpsPerBlock   = 64
+	MaxEmissionBytesPerBlock = 256 * 1024
+)
 
 // Marshal: kind(1) nonce(8) expiry(8) | len(4) payload | len(2) pub | len(2) sig.
 func (o *Op) Marshal() []byte {
@@ -586,6 +616,52 @@ func (e *Emission) Apply(ts uint64, raw []byte) error {
 	return nil
 }
 
+// authorize is the one place that says which key may sign which op.
+func (e *Emission) authorize(id common.Hash, o *Op) error {
+	governor := id == e.meta(mGovernor)
+	switch o.Kind {
+	case OpSubmitAnchor:
+		if !governor && !e.role(RoleSubmitter, id) {
+			return ErrEmissionAuth
+		}
+	case OpSupersedeAnchor, OpUpdateParams, OpAllowChain, OpAllowModel:
+		if !governor {
+			return ErrEmissionAuth
+		}
+	case OpSetRole:
+		// Attesters are admitted and removed by the attesters; the governor
+		// manages only submitters.
+		if len(o.Payload) > 0 && o.Payload[0] == RoleAttester {
+			if !e.role(RoleAttester, id) {
+				return ErrEmissionAuth
+			}
+		} else if !governor {
+			return ErrEmissionAuth
+		}
+	case OpAttest, OpIssue, OpReplay:
+		if !e.role(RoleAttester, id) {
+			return ErrEmissionAuth
+		}
+	default:
+		return ErrEmissionOp
+	}
+	return nil
+}
+
+// Precheck is what the write queue runs: signature, expiry, the EXACT next
+// nonce, and the key's authority for the op. An op that fails it can never
+// apply, so it is never kept.
+func (e *Emission) Precheck(ts uint64, o *Op) (common.Hash, error) {
+	if err := e.ready(); err != nil {
+		return common.Hash{}, err
+	}
+	id, err := e.authenticate(ts, o)
+	if err != nil {
+		return common.Hash{}, err
+	}
+	return id, e.authorize(id, o)
+}
+
 func (e *Emission) apply(ts uint64, o *Op) error {
 	// Mainnet immutability is decided before anything about the caller is read.
 	if o.Kind == OpSupersedeAnchor && IsMainnetNetwork(e.netID) {
@@ -595,45 +671,28 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 	if err != nil {
 		return err
 	}
-	governor := id == e.meta(mGovernor)
+	if err := e.authorize(id, o); err != nil {
+		return err
+	}
 	switch o.Kind {
 	case OpSubmitAnchor:
-		if !governor && !e.role(RoleSubmitter, id) {
-			return ErrEmissionAuth
-		}
 		err = e.submitAnchor(o.Payload, false)
 	case OpSupersedeAnchor:
-		if !governor {
-			return ErrEmissionAuth
-		}
 		err = e.submitAnchor(o.Payload, true)
 	case OpUpdateParams:
-		if !governor {
-			return ErrEmissionAuth
-		}
 		err = e.updateParams(ts, o.Payload)
 	case OpSetRole:
-		if !governor {
-			return ErrEmissionAuth
-		}
-		err = e.setRole(o.Payload)
+		err = e.setRole(id, o.Payload)
 	case OpAllowChain:
-		if !governor {
-			return ErrEmissionAuth
-		}
 		err = e.allowChain(o.Payload)
-	case OpAttest, OpIssue, OpReplay:
-		if !e.role(RoleAttester, id) {
-			return ErrEmissionAuth
-		}
-		switch o.Kind {
-		case OpAttest:
-			err = e.attest(ts, id, o.Payload)
-		case OpIssue:
-			err = e.issue(ts, o.Payload)
-		default:
-			err = e.replayEpoch(ts, id, o.Payload)
-		}
+	case OpAllowModel:
+		err = e.allowModel(o.Payload)
+	case OpAttest:
+		err = e.attest(ts, id, o.Payload)
+	case OpIssue:
+		err = e.issue(ts, o.Payload)
+	case OpReplay:
+		err = e.replayEpoch(ts, id, o.Payload)
 	default:
 		return ErrEmissionOp
 	}
@@ -669,23 +728,65 @@ func AllowChainPayload(chain uint64, on bool) []byte {
 	return append(b, 0)
 }
 
-func (e *Emission) setRole(p []byte) error {
+func (e *Emission) setRole(voter common.Hash, p []byte) error {
 	if len(p) != 1+32+1 || (p[0] != RoleSubmitter && p[0] != RoleAttester) || p[33] > 1 {
 		return ErrEmissionOp
 	}
 	key := common.BytesToHash(p[1:33])
 	slot := slotHashAddr(nsEmitRole, key, common.BytesToAddress([]byte{p[0]}))
-	if p[33] == 0 {
-		e.st.SetState(slot, common.Hash{})
+	held := isSet(e.st.GetState(slot))
+	if p[0] == RoleSubmitter {
+		if held == (p[33] == 1) {
+			return ErrBadRole
+		}
+		e.st.SetState(slot, boolHash(p[33] == 1))
 		return nil
 	}
-	// One key is one vote: a duplicate grant is refused, and the governor never
-	// attests (the key that sets the rules is not one of the witnesses).
-	if isSet(e.st.GetState(slot)) || (p[0] == RoleAttester && key == e.meta(mGovernor)) {
+	// An attester-set change takes the same threshold of the current set that
+	// registering work takes.
+	if held == (p[33] == 1) || key == e.meta(mGovernor) {
 		return ErrBadRole
 	}
-	e.st.SetState(slot, oneHash())
+	if reached, err := e.vote(OpSetRole, p[:33], p, voter); err != nil || !reached {
+		return err
+	}
+	n, thr := e.meta64(mAttesters), e.meta64(mThreshold)
+	if p[33] == 1 {
+		n++
+		if 2*thr <= n {
+			return ErrBadRole // the quorum must stay a majority
+		}
+	} else {
+		if n-1 < thr {
+			return ErrBadRole
+		}
+		n--
+	}
+	e.st.SetState(slot, boolHash(p[33] == 1))
+	e.setMeta64(mAttesters, n)
 	return nil
+}
+
+func boolHash(b bool) common.Hash {
+	if b {
+		return oneHash()
+	}
+	return common.Hash{}
+}
+
+// allowModel approves (or withdraws) a model spec for emission. Default deny:
+// a spec nobody governs earns nothing. Payload: spec(32) | on(1).
+func (e *Emission) allowModel(p []byte) error {
+	if len(p) != 33 || p[32] > 1 {
+		return ErrEmissionOp
+	}
+	e.st.SetState(slotHash(nsEmitModel, common.BytesToHash(p[:32])), boolHash(p[32] == 1))
+	return nil
+}
+
+// AllowModelPayload is the OpAllowModel payload.
+func AllowModelPayload(spec common.Hash, on bool) []byte {
+	return append(append([]byte{}, spec[:]...), map[bool]byte{true: 1}[on])
 }
 
 // updateParams installs a new parameter set (OpUpdateParams carries
@@ -779,13 +880,15 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 // vote records key's vote on a tuple and reports whether it is the vote that
 // reaches the threshold. One key votes once per tuple; the threshold is fixed
 // at genesis, so no single key, and not the governor alone, can register work.
-func (e *Emission) vote(kind uint8, tuple []byte, key common.Hash) (bool, error) {
-	d := common.BytesToHash(crypto.Keccak256([]byte{kind}, tuple))
-	vslot := common.BytesToHash(crypto.Keccak256(nsEmitVote, d.Bytes(), key.Bytes()))
+func (e *Emission) vote(kind uint8, subject, tuple []byte, key common.Hash) (bool, error) {
+	// A key has ONE vote per subject, whatever tuple it names, so a single key
+	// can never fan one task out into many valid ops.
+	vslot := common.BytesToHash(crypto.Keccak256(nsEmitVote, []byte{kind}, subject, key.Bytes()))
 	if isSet(e.st.GetState(vslot)) {
 		return false, ErrDuplicateVote
 	}
 	e.st.SetState(vslot, oneHash())
+	d := common.BytesToHash(crypto.Keccak256([]byte{kind}, tuple))
 	n := readUint64(e.st, slotHash(nsEmitTally, d)) + 1
 	e.st.SetState(slotHash(nsEmitTally, d), u64h(n))
 	return n == e.meta64(mThreshold), nil
@@ -841,7 +944,7 @@ func (e *Emission) replayEpoch(ts uint64, voter common.Hash, b []byte) error {
 	if e.epochWork(0, epoch) != 0 {
 		return ErrEpochReplayed // live work already registered there
 	}
-	if reached, err := e.vote(OpReplay, b, voter); err != nil || !reached {
+	if reached, err := e.vote(OpReplay, b[:12], b, voter); err != nil || !reached {
 		return err
 	}
 	p := e.params()
@@ -917,12 +1020,22 @@ func (e *Emission) eraOfTime(t uint64, running uint32) (uint32, bool) {
 func (e *Emission) winner(task common.Hash) (common.Address, bool) {
 	canon := e.st.GetState(slotHash(nsCanonical, task))
 	revealers, hashes := tally(e.st, task)
+	// Among the operators that matched the canonical output, the provider is the
+	// one with the least keccak(task, operator): independent of reveal order, so
+	// a proposer that orders reveals cannot choose it.
+	var best common.Address
+	var bestH common.Hash
+	found := false
 	for i := range revealers {
-		if hashes[i] == canon {
-			return revealers[i], true
+		if hashes[i] != canon {
+			continue
+		}
+		h := common.BytesToHash(crypto.Keccak256(task.Bytes(), revealers[i].Bytes()))
+		if !found || bytes.Compare(h[:], bestH[:]) < 0 {
+			best, bestH, found = revealers[i], h, true
 		}
 	}
-	return common.Address{}, false
+	return best, found
 }
 
 // attest registers one settled task's work in the epoch the task SETTLED in,
@@ -979,7 +1092,13 @@ func (e *Emission) attest(ts uint64, voter common.Hash, b []byte) error {
 	if !ok {
 		return ErrTaskNotSettled
 	}
-	if reached, err := e.vote(OpAttest, b, voter); err != nil || !reached {
+	if !isSet(e.st.GetState(slotHash(nsEmitModel, t.ModelSpecHash))) {
+		return ErrModelNotAllowed
+	}
+	if provider == t.Requester {
+		return ErrSelfDealt
+	}
+	if reached, err := e.vote(OpAttest, b[:32], b, voter); err != nil || !reached {
 		return err
 	}
 	const requests = 1
@@ -1124,6 +1243,16 @@ func (e *Emission) AnchorMessage(chain uint64) (*warp.Message, error) {
 // ParamsMessage is the unsigned warp message for the live parameter record.
 func (e *Emission) ParamsMessage() (*warp.Message, error) {
 	p, err := e.Params()
+	if err != nil {
+		return nil, err
+	}
+	return e.message(p.Marshal())
+}
+
+// ParamsMessageAt is the message for a historic params epoch, so a destination
+// that is behind can be served every epoch in order.
+func (e *Emission) ParamsMessageAt(epoch uint64) (*warp.Message, error) {
+	p, _, err := e.ParamsAt(epoch)
 	if err != nil {
 		return nil, err
 	}

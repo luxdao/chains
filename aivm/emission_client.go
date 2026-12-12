@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
@@ -24,8 +25,10 @@ import (
 // A-chain's route root, e.g. https://api.lux.cloud/v1/chain/A.
 type EmissionClient struct {
 	BaseURL   string
-	NetworkID uint32 // the A-chain's own network id (1/2/3/1337); binds the signed op, not the anchor
-	HTTP      *http.Client
+	NetworkID uint32       // the A-chain's own network id (1/2/3/1337); binds the signed op, not the anchor
+	HTTP      *http.Client // nil means a 30s timeout
+
+	mu sync.Mutex // serialises nonce read and submit so concurrent calls cannot reuse a nonce
 }
 
 func (c *EmissionClient) do(ctx context.Context, method, path string, body any, out any) error {
@@ -40,7 +43,7 @@ func (c *EmissionClient) do(ctx context.Context, method, path string, body any, 
 	}
 	h := c.HTTP
 	if h == nil {
-		h = http.DefaultClient
+		h = &http.Client{Timeout: 30 * time.Second}
 	}
 	resp, err := h.Do(req)
 	if err != nil {
@@ -64,6 +67,8 @@ func (c *EmissionClient) Nonce(ctx context.Context, key common.Hash) (uint64, er
 // SubmitAnchor signs and queues a GenesisEmissionAnchor. sk must hold the
 // governor or submitter role on the A-chain.
 func (c *EmissionClient) SubmitAnchor(ctx context.Context, chainID ids.ID, sk *mldsa65.PrivateKey, pub []byte, a *poai.Anchor) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	nonce, err := c.Nonce(ctx, KeyID(pub))
 	if err != nil {
 		return err
@@ -91,6 +96,9 @@ func (c *EmissionClient) GetAnchor(ctx context.Context, chain uint64) (poai.Anch
 		return poai.Anchor{}, 0, nil, err
 	}
 	a, err := poai.UnmarshalAnchor(ab)
-	mb, _ := hex.DecodeString(strings.TrimPrefix(r.Message, "0x"))
+	if err != nil {
+		return poai.Anchor{}, 0, nil, err
+	}
+	mb, err := hex.DecodeString(strings.TrimPrefix(r.Message, "0x"))
 	return a, r.Generation, mb, err
 }

@@ -5,42 +5,16 @@ package aivm
 
 import (
 	"errors"
+	"math"
 	"testing"
+	"time"
 
+	"github.com/holiman/uint256"
 	"github.com/luxfi/geth/common"
 	"github.com/luxfi/ids"
 	"github.com/luxfi/precompile/poai"
 	"github.com/stretchr/testify/require"
 )
-
-func TestAttestNeedsAThresholdOfDistinctAttestersOnOneTuple(t *testing.T) {
-	r := newRigT(t, netDev, poai.Default(t0), 2)
-	r.anchor(devAddr)
-	task := r.settle(1)
-	r.must(r.attestBy(r.att, t0+5, task, devAddr, 100))
-	if _, err := r.em.Record(r.em.ClaimOf(task)); err == nil {
-		t.Fatal("one vote registered a claim")
-	}
-	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
-		t.Fatalf("issued on one vote: %v", err)
-	}
-	if err := r.attestBy(r.att, t0+6, task, devAddr, 100); !errors.Is(err, ErrDuplicateVote) {
-		t.Fatalf("same key voted twice: %v", err)
-	}
-	// A different quality is a different tuple: the second key does not complete it.
-	r.must(r.attestBy(r.a2, t0+7, task, devAddr, 90))
-	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
-		t.Fatalf("disagreeing votes registered: %v", err)
-	}
-	if err := r.attestBy(r.a2, t0+8, task, devAddr, 100); err != nil {
-		t.Fatal(err)
-	}
-	r.must(r.issue(r.epochEnd(0, 0), task))
-	rec := r.record(task).Record
-	if rec.Requests != 1 || rec.Quality != 100 {
-		t.Fatalf("requests %d quality %d", rec.Requests, rec.Quality)
-	}
-}
 
 func TestAttestedUserAndProviderComeFromTheSettledTask(t *testing.T) {
 	r := newRig(t, netDev)
@@ -58,20 +32,6 @@ func TestAttestedUserAndProviderComeFromTheSettledTask(t *testing.T) {
 	r.st.SetState(slotHash(nsSettled, dead), oneHash())
 	if err := r.attest(t0+6, dead, devAddr, 100, 1); !errors.Is(err, ErrTaskNotSettled) {
 		t.Fatalf("winnerless task: %v", err)
-	}
-}
-
-func TestGovernorCannotAttestAndDuplicateGrantsAreRefused(t *testing.T) {
-	r := newRig(t, netDev)
-	if err := r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.gov.id[:]...), 1)); !errors.Is(err, ErrBadRole) {
-		t.Fatalf("governor granted attester: %v", err)
-	}
-	if err := r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.att.id[:]...), 1)); !errors.Is(err, ErrBadRole) {
-		t.Fatalf("duplicate grant: %v", err)
-	}
-	r.anchor(devAddr)
-	if err := r.attestBy(r.gov, t0, r.settle(1), devAddr, 100); !errors.Is(err, ErrEmissionAuth) {
-		t.Fatalf("governor attested: %v", err)
 	}
 }
 
@@ -107,7 +67,7 @@ func TestEraTakesParamsInForceAtItsBoundary(t *testing.T) {
 	p.EraEpochs = 2922
 	// Voted 30 days INTO era 1, before anything has advanced the ledger.
 	r.must(r.do(era1+30*86400, r.gov, OpUpdateParams, p.Marshal()))
-	r.must(r.attestBy(r.att, era1+31*86400, r.settle(1), devAddr, 100))
+	r.must(r.attest(era1+31*86400, r.settle(1), devAddr, 100, 1))
 	if e := mustEra(r); e.Index != 1 || e.Epochs != poai.DayEpochs {
 		t.Fatalf("era 1 adopted a vote cast after it began: %+v", e)
 	}
@@ -143,36 +103,255 @@ func TestOldSettledTaskCannotBeBatchedIntoALaterEpoch(t *testing.T) {
 	r.anchor(devAddr)
 	old := r.settleAt(1, t0+5) // settled in epoch 0
 	late := r.epochEnd(0, 0) + 1
-	if err := r.attestBy(r.att, late, old, devAddr, 100); !errors.Is(err, ErrTaskTooOld) {
+	if err := r.attest(late, old, devAddr, 100, 1); !errors.Is(err, ErrTaskTooOld) {
 		t.Fatalf("closed-epoch task registered: %v", err)
 	}
 	// A task is registered in the epoch it settled in, not the epoch of the attest.
 	fresh := r.settleAt(2, t0+6)
-	r.must(r.attestBy(r.att, t0+7, fresh, devAddr, 100))
+	r.must(r.attest(t0+7, fresh, devAddr, 100, 1))
 	r.must(r.issue(r.epochEnd(0, 0), fresh))
 	if rec := r.record(fresh).Record; rec.Epoch != 0 {
 		t.Fatalf("epoch %d", rec.Epoch)
 	}
 }
 
-func TestEnqueueRefusesWhatCannotApply(t *testing.T) {
+func TestAttestNeedsAThresholdOfDistinctAttestersOnOneTuple(t *testing.T) {
+	r := newRig(t, netDev) // two of three
+	r.anchor(devAddr)
+	task := r.settle(1)
+	r.must(r.attestBy(r.att, t0+5, task, devAddr, 100))
+	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
+		t.Fatalf("issued on one vote: %v", err)
+	}
+	// A key has one vote per task, whatever tuple it names.
+	for _, q := range []uint8{100, 90} {
+		if err := r.attestBy(r.att, t0+6, task, devAddr, q); !errors.Is(err, ErrDuplicateVote) {
+			t.Fatalf("second vote of one key (q=%d): %v", q, err)
+		}
+	}
+	r.must(r.attestBy(r.a2, t0+7, task, devAddr, 90)) // disagrees: a different tuple
+	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
+		t.Fatalf("disagreeing votes registered: %v", err)
+	}
+	r.must(r.attestBy(r.a3, t0+8, task, devAddr, 100)) // completes att's tuple
+	r.must(r.issue(r.epochEnd(0, 0), task))
+	if rec := r.record(task).Record; rec.Requests != 1 || rec.Quality != 100 {
+		t.Fatalf("requests %d quality %d", rec.Requests, rec.Quality)
+	}
+}
+
+func TestOneAttesterCannotFanOneTaskIntoManyOps(t *testing.T) {
+	r := newRig(t, netDev)
+	for _, d := range []uint64{1, 2, 3, 4} {
+		r.anchor(d)
+	}
+	task := r.settle(1)
+	ok := 0
+	for _, d := range []uint64{1, 2, 3, 4} {
+		for q := uint8(1); q <= 100; q += 33 {
+			if r.attestBy(r.att, t0+5, task, d, q) == nil {
+				ok++
+			}
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("%d applicable ops from one key on one task", ok)
+	}
+}
+
+func TestQuorumFloorAndGovernorCannotChangeTheAttesterSet(t *testing.T) {
+	st := NewMemState()
+	em := NewEmission(st, netDev, ids.ID{9})
+	a, b, c, g := common.Hash{1}, common.Hash{2}, common.Hash{3}, common.Hash{9}
+	for name, tc := range map[string]struct {
+		set []common.Hash
+		thr uint32
+	}{
+		"threshold 1":     {[]common.Hash{a, b, c}, 1},
+		"minority":        {[]common.Hash{a, b, c}, 1},
+		"half of four":    {[]common.Hash{a, b, c, {4}}, 2},
+		"governor in set": {[]common.Hash{a, b, g}, 2},
+		"duplicate":       {[]common.Hash{a, a, b}, 2},
+		"threshold > n":   {[]common.Hash{a, b}, 3},
+	} {
+		if err := em.Init(g, poai.Default(t0), tc.set, tc.thr); !errors.Is(err, ErrBadRole) {
+			t.Fatalf("%s accepted: %v", name, err)
+		}
+	}
+	r := newRig(t, netDev)
+	k := newActor(t, 0x70)
+	grant := append(append([]byte{RoleAttester}, k.id[:]...), 1)
+	if err := r.do(t0, r.gov, OpSetRole, grant); !errors.Is(err, ErrEmissionAuth) {
+		t.Fatalf("governor changed the attester set: %v", err)
+	}
+	// The set votes: two of three admit a fourth, which would make the quorum
+	// 2 of 4 (not a majority) and so is refused.
+	r.must(r.do(t0, r.att, OpSetRole, grant))
+	if err := r.do(t0, r.a2, OpSetRole, grant); !errors.Is(err, ErrBadRole) {
+		t.Fatalf("admission that breaks the majority: %v", err)
+	}
+	// Removing one keeps 2 of 2, which is allowed; removing a second is not.
+	rm := append(append([]byte{RoleAttester}, r.a3.id[:]...), 0)
+	r.must(r.do(t0, r.att, OpSetRole, rm))
+	r.must(r.do(t0, r.a2, OpSetRole, rm))
+	if r.em.role(RoleAttester, r.a3.id) {
+		t.Fatal("removed attester still attests")
+	}
+	rm2 := append(append([]byte{RoleAttester}, r.a2.id[:]...), 0)
+	r.must(r.do(t0, r.att, OpSetRole, rm2))
+	if err := r.do(t0, r.a2, OpSetRole, rm2); !errors.Is(err, ErrBadRole) {
+		t.Fatalf("set shrunk below the threshold: %v", err)
+	}
+	// The governor still manages submitters.
+	sg := append(append([]byte{RoleSubmitter}, k.id[:]...), 1)
+	r.must(r.do(t0, r.gov, OpSetRole, sg))
+}
+
+func TestEmissionNeedsAnApprovedModelAndADistinctProvider(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	task := r.settle(1)
+	writeTask(r.st, task, taskRecord{Status: TaskSettled, Requester: requester, ModelSpecHash: common.Hash{0x66}})
+	if err := r.attest(t0+5, task, devAddr, 100, 1); !errors.Is(err, ErrModelNotAllowed) {
+		t.Fatalf("private model spec earned: %v", err)
+	}
+	r.must(r.do(t0, r.gov, OpAllowModel, AllowModelPayload(common.Hash{0x66}, true)))
+	r.must(r.attest(t0+5, task, devAddr, 100, 1))
+	self := r.settle(2)
+	writeTask(r.st, self, taskRecord{Status: TaskSettled, Requester: provider, ModelSpecHash: spec})
+	if err := r.attest(t0+6, self, devAddr, 100, 1); !errors.Is(err, ErrSelfDealt) {
+		t.Fatalf("self-dealt task earned: %v", err)
+	}
+	if err := r.do(t0, r.att, OpAllowModel, AllowModelPayload(spec, false)); !errors.Is(err, ErrEmissionAuth) {
+		t.Fatalf("attester governed models: %v", err)
+	}
+}
+
+func TestProviderDoesNotDependOnRevealOrder(t *testing.T) {
+	pick := func(order []common.Address) common.Address {
+		r := newRig(t, netDev)
+		task := r.settle(1)
+		out := common.Hash{0xCA, 1}
+		for i, op := range order {
+			r.st.SetState(slotHashIdx(nsRevealList, task, uint32(i)), common.BytesToHash(op.Bytes()))
+			r.st.SetState(slotHashAddr(nsReveal, task, op), out)
+		}
+		r.st.SetState(slotHash(nsRevealCount, task), h32(uint256.NewInt(uint64(len(order)))))
+		w, ok := r.em.winner(task)
+		if !ok {
+			t.Fatal("no winner")
+		}
+		return w
+	}
+	a, b, c := common.Address{0xA1}, common.Address{0xB2}, common.Address{0xC3}
+	w := pick([]common.Address{a, b, c})
+	for _, o := range [][]common.Address{{c, b, a}, {b, a, c}, {c, a, b}} {
+		if pick(o) != w {
+			t.Fatal("provider follows reveal order")
+		}
+	}
+}
+
+func TestHistoricParamsMessagesAreServed(t *testing.T) {
+	r := newRig(t, netDev)
+	p := poai.Default(t0)
+	p.Epoch = 2
+	r.must(r.do(t0+1, r.gov, OpUpdateParams, p.Marshal()))
+	p.Epoch = 3
+	r.must(r.do(t0+2, r.gov, OpUpdateParams, p.Marshal()))
+	for ep := uint64(1); ep <= 3; ep++ {
+		m, err := r.em.ParamsMessageAt(ep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q, err := poai.UnmarshalParams(m.Payload); err != nil || q.Epoch != ep {
+			t.Fatalf("epoch %d served %+v %v", ep, q, err)
+		}
+	}
+	if _, err := r.em.ParamsMessageAt(4); err == nil {
+		t.Fatal("future epoch served")
+	}
+}
+
+// seededVM is a VM whose ledger has a governor, three attesters and n
+// submitters, all pre-seeded outside consensus.
+func seededVM(t *testing.T, subs []actor) (*VM, actor, []actor) {
 	vm := oneVM(t)
-	pk := newActor(t, 5)
-	mk := func(chain ids.ID, nonce, exp uint64) []byte {
-		op, err := SignOp(pk.sk, pk.pub, vm.networkID, chain, OpAllowChain, nonce, exp, AllowChainPayload(1, true))
+	now := uint64(time.Now().Unix())
+	gov := newActor(t, 1)
+	att := []actor{newActor(t, 2), newActor(t, 4), newActor(t, 6)}
+	require.NoError(t, vm.Seed(func(st QuorumState, _ QuorumLedger) error {
+		em := NewEmission(st, vm.networkID, vm.chainID)
+		if err := em.Init(gov.id, poai.Default(now-100), []common.Hash{att[0].id, att[1].id, att[2].id}, 2); err != nil {
+			return err
+		}
+		do := func(a actor, kind uint8, p []byte) {
+			op, _ := SignOp(a.sk, a.pub, vm.networkID, vm.chainID, kind, em.Nonce(a.id), math.MaxUint64, p)
+			require.NoError(t, em.Apply(now, op))
+		}
+		for i, s := range subs {
+			do(gov, OpSetRole, append(append([]byte{RoleSubmitter}, s.id[:]...), 1))
+			do(gov, OpAllowChain, AllowChainPayload(uint64(1000+i), true))
+		}
+		return nil
+	}))
+	return vm, gov, att
+}
+
+func TestQueueRefusesUnauthorisedFutureAndFarDatedOps(t *testing.T) {
+	vm, gov, _ := seededVM(t, nil)
+	now := uint64(time.Now().Unix())
+	stranger := newActor(t, 0x50)
+	mk := func(a actor, chain ids.ID, nonce, exp uint64, kind uint8, p []byte) []byte {
+		op, err := SignOp(a.sk, a.pub, vm.networkID, chain, kind, nonce, exp, p)
 		require.NoError(t, err)
 		return op
 	}
-	far := uint64(1) << 62
-	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(ids.ID{1}, 0, far)), ErrEmissionAuth) // wrong A-chain
-	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(vm.chainID, 0, 1)), ErrEmissionExpired)
-	bad := mk(vm.chainID, 0, far)
-	bad[len(bad)-1] ^= 1
-	require.ErrorIs(t, vm.EnqueueEmissionOp(bad), ErrEmissionAuth)
+	near := now + 600
+	pl := AllowChainPayload(1, true)
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(stranger, vm.chainID, 0, near, OpAttest, make([]byte, 41))), ErrEmissionAuth) // no role
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(stranger, vm.chainID, 0, near, OpAllowChain, pl)), ErrEmissionAuth)
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(gov, vm.chainID, 5, near, OpAllowChain, pl)), ErrEmissionNonce) // future nonce
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(gov, vm.chainID, 0, math.MaxUint64, OpAllowChain, pl)), ErrEmissionExpired)
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(gov, ids.ID{1}, 0, near, OpAllowChain, pl)), ErrEmissionAuth) // another A-chain
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(gov, vm.chainID, 0, 1, OpAllowChain, pl)), ErrEmissionExpired)
 	require.Empty(t, vm.pendingEmission)
-	require.NoError(t, vm.EnqueueEmissionOp(mk(vm.chainID, 0, far)))
-	for i := 1; i < MaxPendingEmission; i++ {
-		require.NoError(t, vm.EnqueueEmissionOp(mk(vm.chainID, uint64(i), far)))
+	// A flood of fresh keys cannot keep the governor out.
+	for i := 0; i < 2*MaxPendingEmission; i++ {
+		k := newActor(t, byte(0x80+i%100))
+		_ = vm.EnqueueEmissionOp(mk(k, vm.chainID, 0, near, OpAllowChain, pl))
 	}
-	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(vm.chainID, 5000, far)), ErrEmissionQueueFull)
+	require.Empty(t, vm.pendingEmission)
+	require.NoError(t, vm.EnqueueEmissionOp(mk(gov, vm.chainID, 0, near, OpAllowChain, pl)))
+	// One pending op per key.
+	require.ErrorIs(t, vm.EnqueueEmissionOp(mk(gov, vm.chainID, 0, near, OpAllowChain, AllowChainPayload(2, true))), ErrEmissionQueueFull)
+}
+
+func TestPickBoundsABlockAndLeavesTheRestQueued(t *testing.T) {
+	const n = MaxEmissionOpsPerBlock + 6
+	subs := make([]actor, n)
+	for i := range subs {
+		subs[i] = newActor(t, byte(0x20+i))
+	}
+	vm, _, _ := seededVM(t, subs)
+	now := uint64(time.Now().Unix())
+	for i, s := range subs {
+		a := anchorFor(uint64(1000+i), nil)
+		op, err := SignOp(s.sk, s.pub, vm.networkID, vm.chainID, OpSubmitAnchor, 0, now+600, AnchorPayload(&a))
+		require.NoError(t, err)
+		require.NoError(t, vm.EnqueueEmissionOp(op))
+	}
+	vm.mu.Lock()
+	defer vm.mu.Unlock()
+	st := newOverlay(vm.qstate)
+	_, ops, _ := vm.pick(st, newStateLedger(st), 1, now)
+	require.NotEmpty(t, ops)
+	require.Less(t, len(ops), n, "the block is bounded; the rest wait")
+	require.LessOrEqual(t, len(ops), MaxEmissionOpsPerBlock)
+	require.Len(t, vm.pendingEmission, n, "carried ops stay until their block is accepted; the rest wait")
+	size := 0
+	for _, o := range ops {
+		size += len(o)
+	}
+	require.LessOrEqual(t, size, MaxEmissionBytesPerBlock)
 }

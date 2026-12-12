@@ -31,7 +31,6 @@ package aivm
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"github.com/holiman/uint256"
 	"github.com/luxfi/database"
@@ -216,16 +215,20 @@ func (vm *VM) pick(st QuorumState, lg QuorumLedger, height, ts uint64) ([]CInten
 	em := NewEmission(st, vm.networkID, vm.chainID)
 	ops := make([][]byte, 0, len(vm.pendingEmission))
 	live := vm.pendingEmission[:0]
-	for _, op := range vm.pendingEmission {
-		err := em.Apply(ts, op)
-		switch {
-		case err == nil:
-			ops = append(ops, op)
-			live = append(live, op) // dropped when its block is accepted
-		case errors.Is(err, ErrEmissionNonce):
-			live = append(live, op) // an earlier nonce may still land
+	size := 0
+	for i, op := range vm.pendingEmission {
+		if len(ops) >= MaxEmissionOpsPerBlock || size+len(op) > MaxEmissionBytesPerBlock {
+			// The block is full: the rest wait, untouched, for the next one.
+			live = append(live, vm.pendingEmission[i:]...)
+			break
 		}
-		// anything else failed on its merits: it is dropped, never retried
+		if err := em.Apply(ts, op); err == nil {
+			ops = append(ops, op)
+			size += len(op)
+			live = append(live, op) // dropped when its block is accepted
+		}
+		// a failed op can never apply later (one pending op per key, exact
+		// nonce): it is dropped, never retried
 	}
 	vm.pendingEmission = live
 	return carried, ops, foldEmissionRoot(st, vm.settle(st, lg, height, ts))
@@ -243,21 +246,30 @@ func (vm *VM) EnqueueEmissionOp(raw []byte) error {
 	if err := op.VerifySignature(vm.networkID, vm.chainID); err != nil {
 		return err
 	}
+	now := uint64(time.Now().Unix())
+	if op.Expiry > now+MaxOpWindow {
+		return ErrEmissionExpired // an op may not outlive a short window
+	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 	if vm.qstate == nil {
 		return ErrEmissionUninit
 	}
+	// The key must hold authority for this op and be on its exact next nonce.
+	// Both are read from committed state, so an op that can never apply is
+	// refused here rather than occupying the queue.
+	id, err := NewEmission(vm.qstate, vm.networkID, vm.chainID).Precheck(now, &op)
+	if err != nil {
+		return err
+	}
 	if len(vm.pendingEmission) >= MaxPendingEmission {
 		return ErrEmissionQueueFull
 	}
-	if op.Expiry < uint64(time.Now().Unix()) {
-		return ErrEmissionExpired
-	}
-	// A stale nonce can never apply again; a future one may yet, once the
-	// earlier ones land, so it is kept (bounded by the cap).
-	if op.Nonce < NewEmission(vm.qstate, vm.networkID, vm.chainID).Nonce(KeyID(op.Pub)) {
-		return ErrEmissionNonce
+	// One pending op per key.
+	for _, p := range vm.pendingEmission {
+		if q, err := ParseOp(p); err == nil && KeyID(q.Pub) == id {
+			return ErrEmissionQueueFull
+		}
 	}
 	vm.pendingEmission = append(vm.pendingEmission, append([]byte(nil), raw...))
 	return nil
@@ -283,9 +295,9 @@ outer:
 
 // SeedEmission initialises the emission ledger at genesis, outside consensus,
 // exactly as Seed does for engine balances.
-func (vm *VM) SeedEmission(governor common.Hash, p poai.Params, threshold uint32) error {
+func (vm *VM) SeedEmission(governor common.Hash, p poai.Params, attesters []common.Hash, threshold uint32) error {
 	return vm.Seed(func(st QuorumState, _ QuorumLedger) error {
-		return NewEmission(st, vm.networkID, vm.chainID).Init(governor, p, threshold)
+		return NewEmission(st, vm.networkID, vm.chainID).Init(governor, p, attesters, threshold)
 	})
 }
 

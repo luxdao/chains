@@ -46,7 +46,8 @@ type rig struct {
 	gov actor
 	att actor
 	sub actor
-	a2  actor // second attester (only a member of the quorum when the rig has threshold > 1)
+	a2  actor // second attester
+	a3  actor // third attester
 }
 
 // wide is the parameter set whose per-request ceiling is the maximum and whose
@@ -61,17 +62,16 @@ func wide() poai.Params {
 
 func newRig(t testing.TB, net uint32) *rig { return newRigP(t, net, poai.Default(t0)) }
 
-func newRigP(t testing.TB, net uint32, p poai.Params) *rig { return newRigT(t, net, p, 1) }
+func newRigP(t testing.TB, net uint32, p poai.Params) *rig { return newRigT(t, net, p, 2) }
 
-// newRigT is a rig whose attester quorum is threshold distinct keys.
+// newRigT is a rig with three attesters of whom threshold must agree.
 func newRigT(t testing.TB, net uint32, p poai.Params, threshold uint32) *rig {
 	st := NewMemState()
-	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3), a2: newActor(t, 4)}
-	if err := r.em.Init(r.gov.id, p, threshold); err != nil {
+	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3), a2: newActor(t, 4), a3: newActor(t, 6)}
+	if err := r.em.Init(r.gov.id, p, []common.Hash{r.att.id, r.a2.id, r.a3.id}, threshold); err != nil {
 		t.Fatal(err)
 	}
-	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.att.id[:]...), 1))
-	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.a2.id[:]...), 1))
+	r.do(t0, r.gov, OpAllowModel, AllowModelPayload(spec, true))
 	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleSubmitter}, r.sub.id[:]...), 1))
 	return r
 }
@@ -121,6 +121,7 @@ func (r *rig) anchor(chain uint64) {
 func (r *rig) epochEnd(era, epoch uint32) uint64 { return r.em.eraInfo(era).epochEnd(epoch) }
 
 var (
+	spec      = common.Hash{0x5E}
 	requester = common.Address{1}
 	provider  = common.Address{2}
 )
@@ -130,7 +131,7 @@ var (
 // settleAt fixes it.
 func (r *rig) settle(n byte) common.Hash {
 	id := common.Hash{0xAA, n}
-	writeTask(r.st, id, taskRecord{Status: TaskSettled, Requester: requester})
+	writeTask(r.st, id, taskRecord{Status: TaskSettled, Requester: requester, ModelSpecHash: spec})
 	r.st.SetState(slotHash(nsSettled, id), oneHash())
 	out := common.Hash{0xCA, n}
 	r.st.SetState(slotHash(nsCanonical, id), out)
@@ -155,8 +156,21 @@ func (r *rig) attestBy(a actor, ts uint64, task common.Hash, dest uint64, q uint
 	return r.do(ts, a, OpAttest, AttestPayload(task, dest, q))
 }
 
+// attest has the first two attesters vote the same tuple (the rig's default
+// quorum is two of three). It reports the first error.
 func (r *rig) attest(ts uint64, task common.Hash, dest uint64, q uint8, _ uint64) error {
-	return r.attestBy(r.att, ts, task, dest, q)
+	if err := r.attestBy(r.att, ts, task, dest, q); err != nil {
+		return err
+	}
+	return r.attestBy(r.a2, ts, task, dest, q)
+}
+
+// replay has the first two attesters vote the same replay epoch.
+func (r *rig) replay(ts uint64, payload []byte) error {
+	if err := r.do(ts, r.att, OpReplay, payload); err != nil {
+		return err
+	}
+	return r.do(ts, r.a2, OpReplay, payload)
 }
 
 func (r *rig) issue(ts uint64, task common.Hash) error {
@@ -409,7 +423,7 @@ func replayAll(r *rig, chain uint64, p poai.Params, epochs int) *uint256.Int {
 	sum := new(uint256.Int)
 	budget := poai.EpochBudget(0, p.EraEpochs)
 	for i := 0; i < epochs; i++ {
-		r.must(r.do(r.epochEnd(0, uint32(i)), r.att, OpReplay, ReplayPayload(chain, uint32(i), uint32(big), big*100)))
+		r.must(r.replay(r.epochEnd(0, uint32(i)), ReplayPayload(chain, uint32(i), uint32(big), big*100)))
 		pay := poai.Payout(&budget, &p.Ceiling, uint32(big), big*100, big*100)
 		sum.Add(sum, &pay)
 	}
@@ -443,7 +457,7 @@ func TestReplayInOrderThenAnchorMustEqualTheSum(t *testing.T) {
 		t.Fatal("anchor re-added the replay to the era total")
 	}
 	// After the anchor, no back-dated attestation.
-	err := r.do(r.epochEnd(0, 3), r.att, OpReplay, ReplayPayload(devAddr, 3, uint32(big), big*100))
+	err := r.replay(r.epochEnd(0, 3), ReplayPayload(devAddr, 3, uint32(big), big*100))
 	if !errors.Is(err, ErrReplayClosed) {
 		t.Fatalf("back-dated attest after anchor: %v", err)
 	}
@@ -460,7 +474,7 @@ func TestReplayGapReorderRepeatAndFutureRefused(t *testing.T) {
 	r := newRigP(t, netDev, p)
 	r.allow(devAddr)
 	rep := func(ts uint64, e uint32) error {
-		return r.do(ts, r.att, OpReplay, ReplayPayload(devAddr, e, uint32(big), big*100))
+		return r.replay(ts, ReplayPayload(devAddr, e, uint32(big), big*100))
 	}
 	if err := rep(r.epochEnd(0, 1), 1); !errors.Is(err, ErrReplayOrder) {
 		t.Fatalf("gap at start: %v", err)
@@ -480,7 +494,7 @@ func TestReplayGapReorderRepeatAndFutureRefused(t *testing.T) {
 		t.Fatalf("cursor %d", n)
 	}
 	// Not for a chain this A-chain does not admit.
-	if err := r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(5, 0, 1, 100)); !errors.Is(err, ErrChainNotAllowed) {
+	if err := r.replay(r.epochEnd(0, 0), ReplayPayload(5, 0, 1, 100)); !errors.Is(err, ErrChainNotAllowed) {
 		t.Fatalf("unadmitted chain: %v", err)
 	}
 	// A submitter cannot attest work.
@@ -492,7 +506,7 @@ func TestReplayGapReorderRepeatAndFutureRefused(t *testing.T) {
 func TestReplayCeilingBindsWhenRequestsAreFew(t *testing.T) {
 	r := newRig(t, netDev)
 	r.allow(devAddr)
-	r.must(r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(devAddr, 0, 10, 1000)))
+	r.must(r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, 10, 1000)))
 	if _, s := r.em.Replay(devAddr); s.Uint64() != 10*1_000_000_000_000_000_000 {
 		t.Fatalf("ceiling x requests, got %v", s.Dec())
 	}
@@ -634,7 +648,7 @@ func TestRestartPersistence(t *testing.T) {
 	if err != nil || len(m.Payload) != poai.RecordSize {
 		t.Fatalf("message %v", err)
 	}
-	if err := em2.Init(r.gov.id, p, 1); !errors.Is(err, ErrEmissionInit) {
+	if err := em2.Init(r.gov.id, p, []common.Hash{r.att.id, r.a2.id, r.a3.id}, 2); !errors.Is(err, ErrEmissionInit) {
 		t.Fatal("re-init allowed")
 	}
 }
@@ -644,7 +658,7 @@ func TestApplyIsAtomic(t *testing.T) {
 	r.anchor(devAddr)
 	root, n := r.em.Root(), len(r.st.m)
 	// Passes authentication, fails in the body: nothing may stick.
-	_ = r.do(t0, r.att, OpReplay, ReplayPayload(devAddr, 5, 1, 100))
+	_ = r.replay(t0, ReplayPayload(devAddr, 5, 1, 100))
 	_ = r.do(t0, r.att, OpIssue, IssuePayload([32]byte{1}))
 	if len(r.st.m) != n || r.em.Root() != root {
 		t.Fatal("failed op left state behind")
@@ -675,7 +689,7 @@ func FuzzParseOp(f *testing.F) {
 func FuzzApply(f *testing.F) {
 	st := NewMemState()
 	em := NewEmission(st, netDev, ids.ID{9})
-	_ = em.Init(common.Hash{1}, poai.Default(t0), 1)
+	_ = em.Init(common.Hash{1}, poai.Default(t0), []common.Hash{{2}, {3}, {4}}, 2)
 	f.Add([]byte{OpAttest, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		before := em.Root()
@@ -797,8 +811,8 @@ func TestChainsReplayingTheSameEpochShareItsBudget(t *testing.T) {
 	r.allow(96369)
 	budget := poai.EpochBudget(0, p.EraEpochs)
 	// the first chain's replay of epoch 0 already takes the whole budget
-	r.must(r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(devAddr, 0, uint32(big), big*100)))
-	err := r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(96369, 0, uint32(big), big*100))
+	r.must(r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, uint32(big), big*100)))
+	err := r.replay(r.epochEnd(0, 0), ReplayPayload(96369, 0, uint32(big), big*100))
 	if !errors.Is(err, ErrEraCapExhausted) {
 		t.Fatalf("second chain over the epoch budget: %v", err)
 	}
