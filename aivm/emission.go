@@ -349,7 +349,7 @@ func (e *Emission) Init(governor common.Hash, p poai.Params, attesters [][]byte,
 	// governor is not in it: no one key, and not the key that sets the rules,
 	// can register work alone.
 	n := uint64(len(attesters))
-	if !isSet(governor) || threshold < 2 || uint64(threshold) > n || n > poai.MaxAttesters || 3*uint64(threshold) <= 2*n {
+	if !isSet(governor) || n < MinAttesterSet || n > MaxAttesterSet || uint64(threshold) != QuorumOf(n) {
 		return ErrBadRole
 	}
 	seen := map[common.Hash]bool{}
@@ -365,7 +365,7 @@ func (e *Emission) Init(governor common.Hash, p poai.Params, attesters [][]byte,
 		e.st.SetState(slotHashAddr(nsEmitRole, a, common.BytesToAddress([]byte{RoleAttester})), oneHash())
 		putBlob(e.st, nsEmitPub, a, pub)
 	}
-	e.putSet(1, attesters)
+	e.putSet(1, uint32(threshold), attesters)
 	e.setMeta64(mAttGen, 1)
 	e.setMeta64(mAttesters, n)
 	e.setMeta64(mThreshold, uint64(threshold))
@@ -377,19 +377,28 @@ func (e *Emission) Init(governor common.Hash, p poai.Params, attesters [][]byte,
 	return nil
 }
 
-func (e *Emission) putSet(gen uint64, keys [][]byte) {
-	putBlob(e.st, nsEmitSet, u64h(gen), bytes.Join(keys, nil))
+// putSet stores generation gen's quorum and keys.
+func (e *Emission) putSet(gen uint64, thr uint32, keys [][]byte) {
+	putBlob(e.st, nsEmitSet, u64h(gen), append(binary.BigEndian.AppendUint32(nil, thr), bytes.Join(keys, nil)...))
 }
 
-func (e *Emission) getSet(gen uint64) [][]byte {
+func (e *Emission) getSet(gen uint64) (uint32, [][]byte) {
 	b := getBlob(e.st, nsEmitSet, u64h(gen))
+	if len(b) < 4 {
+		return 0, nil
+	}
+	thr := binary.BigEndian.Uint32(b)
+	b = b[4:]
 	var out [][]byte
 	for len(b) >= poai.MLDSA65PublicKeySize {
 		out = append(out, b[:poai.MLDSA65PublicKeySize])
 		b = b[poai.MLDSA65PublicKeySize:]
 	}
-	return out
+	return thr, out
 }
+
+// HandoffSigner is the generation whose set must sign the handoff to gen.
+func HandoffSigner(gen uint64) uint64 { return gen - 1 }
 
 // AttesterGeneration is the current attester-set generation: 1 at genesis and
 // one more for each admission or removal.
@@ -411,8 +420,8 @@ func (e *Emission) AttesterHandoffMessage(chain, gen uint64) (*warp.Message, err
 	if gen < 2 || gen > e.meta64(mAttGen) {
 		return nil, ErrEmissionUnknownID
 	}
-	keys := e.getSet(gen)
-	h := poai.AttesterHandoff{ChainID: chain, Generation: gen, Threshold: uint32(e.meta64(mThreshold)), KeyEra: gen, Attesters: keys}
+	thr, keys := e.getSet(gen)
+	h := poai.AttesterHandoff{ChainID: chain, Generation: gen, Threshold: thr, KeyEra: gen, Attesters: keys}
 	if err := h.Validate(); err != nil {
 		return nil, err
 	}
@@ -557,6 +566,17 @@ const MaxOpSize = 16 * 1024
 // MaxPendingEmission caps the buffered write queue.
 const MaxPendingEmission = 256
 
+// The attester set is 4 to MaxAttesterSet keys. 31 keeps the largest signed
+// handoff (60 KB of keys plus 21 ML-DSA signatures) under a destination's
+// 128 KiB envelope cap; 4 is the least set whose quorum tolerates a lost key.
+const (
+	MinAttesterSet = 4
+	MaxAttesterSet = 31
+)
+
+// QuorumOf is the quorum of an n-key set: the least count above two thirds.
+func QuorumOf(n uint64) uint64 { return 2*n/3 + 1 }
+
 // MaxOpWindow bounds how far ahead an op may be dated.
 const MaxOpWindow = 3600
 
@@ -633,6 +653,11 @@ func (e *Emission) authenticate(ts uint64, o *Op) (common.Hash, error) {
 	if err := o.VerifySignature(e.netID, e.chainID); err != nil {
 		return common.Hash{}, err
 	}
+	return e.admit(ts, o)
+}
+
+// admit is the stateful half of authentication: expiry and the exact nonce.
+func (e *Emission) admit(ts uint64, o *Op) (common.Hash, error) {
 	if ts > o.Expiry {
 		return common.Hash{}, ErrEmissionExpired
 	}
@@ -701,14 +726,15 @@ func (e *Emission) authorize(id common.Hash, o *Op) error {
 	return nil
 }
 
-// Precheck is what the write queue runs: signature, expiry, the EXACT next
-// nonce, and the key's authority for the op. An op that fails it can never
+// Precheck is what the write queue runs once the caller has verified the
+// signature (VerifySignature): expiry, the EXACT next nonce, and the key's
+// authority for the op. An op that fails it can never
 // apply, so it is never kept.
 func (e *Emission) Precheck(ts uint64, o *Op) (common.Hash, error) {
 	if err := e.ready(); err != nil {
 		return common.Hash{}, err
 	}
-	id, err := e.authenticate(ts, o)
+	id, err := e.admit(ts, o)
 	if err != nil {
 		return common.Hash{}, err
 	}
@@ -811,22 +837,22 @@ func (e *Emission) setRole(voter common.Hash, p []byte) error {
 	if held == on || key == e.meta(mGovernor) {
 		return ErrBadRole
 	}
-	if reached, err := e.vote(OpSetRole, p[:33], p, voter); err != nil || !reached {
+	if reached, err := e.vote(OpSetRole, p[:34], p, voter); err != nil || !reached {
 		return err
 	}
-	n, thr := e.meta64(mAttesters), e.meta64(mThreshold)
+	n := e.meta64(mAttesters)
 	gen := e.meta64(mAttGen)
-	keys := e.getSet(gen)
+	_, keys := e.getSet(gen)
 	if on {
-		n++
-		if n > poai.MaxAttesters || 3*thr <= 2*n {
-			return ErrBadRole // the quorum must stay above two thirds
+		if n+1 > MaxAttesterSet {
+			return ErrBadRole
 		}
+		n++
 		keys = append(append([][]byte{}, keys...), pub)
 		putBlob(e.st, nsEmitPub, key, pub)
 	} else {
-		if n-1 < thr {
-			return ErrBadRole
+		if n-1 < MinAttesterSet {
+			return ErrBadRole // fewer than four keys tolerate no lost key
 		}
 		n--
 		old := getBlob(e.st, nsEmitPub, key)
@@ -838,10 +864,12 @@ func (e *Emission) setRole(voter common.Hash, p []byte) error {
 		}
 		keys = kept
 	}
+	thr := QuorumOf(n)
 	e.st.SetState(slot, boolHash(on))
 	e.setMeta64(mAttesters, n)
+	e.setMeta64(mThreshold, thr)
 	e.setMeta64(mAttGen, gen+1)
-	e.putSet(gen+1, keys)
+	e.putSet(gen+1, uint32(thr), keys)
 	return nil
 }
 
@@ -976,14 +1004,18 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 // reaches the threshold. One key votes once per tuple; the threshold is fixed
 // at genesis, so no single key, and not the governor alone, can register work.
 func (e *Emission) vote(kind uint8, subject, tuple []byte, key common.Hash) (bool, error) {
+	// Votes are scoped to the attester-set generation: a change of the set
+	// voids every open tally, so a removed key's vote never counts and a key
+	// voted in or out may vote again under the set that follows.
+	gen := u64be(e.meta64(mAttGen))
 	// A key has ONE vote per subject, whatever tuple it names, so a single key
 	// can never fan one task out into many valid ops.
-	vslot := common.BytesToHash(crypto.Keccak256(nsEmitVote, []byte{kind}, subject, key.Bytes()))
+	vslot := common.BytesToHash(crypto.Keccak256(nsEmitVote, gen, []byte{kind}, subject, key.Bytes()))
 	if isSet(e.st.GetState(vslot)) {
 		return false, ErrDuplicateVote
 	}
 	e.st.SetState(vslot, oneHash())
-	d := common.BytesToHash(crypto.Keccak256([]byte{kind}, tuple))
+	d := common.BytesToHash(crypto.Keccak256(gen, []byte{kind}, tuple))
 	n := readUint64(e.st, slotHash(nsEmitTally, d)) + 1
 	e.st.SetState(slotHash(nsEmitTally, d), u64h(n))
 	return n == e.meta64(mThreshold), nil

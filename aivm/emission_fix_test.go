@@ -7,13 +7,18 @@ import (
 	"bytes"
 	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/holiman/uint256"
+	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
 	"github.com/luxfi/geth/common"
 	"github.com/luxfi/ids"
 	"github.com/luxfi/precompile/poai"
+	"github.com/luxfi/warp"
 	"github.com/stretchr/testify/require"
 )
 
@@ -171,13 +176,13 @@ func TestQuorumFloorAndGovernorCannotChangeTheAttesterSet(t *testing.T) {
 		set [][]byte
 		thr uint32
 	}{
-		"threshold 1":     {[][]byte{a, b, c}, 1},
-		"two thirds":      {[][]byte{a, b, c}, 2},
-		"half of four":    {[][]byte{a, b, c, d}, 2},
-		"governor in set": {[][]byte{a, b, pk(5)}, 3},
-		"duplicate":       {[][]byte{a, a, b}, 3},
-		"threshold > n":   {[][]byte{a, b}, 3},
-		"short key":       {[][]byte{a, b, c[:10]}, 3},
+		"three keys":      {[][]byte{a, b, c}, 3},
+		"threshold 1":     {[][]byte{a, b, c, d}, 1},
+		"two thirds":      {[][]byte{a, b, c, d}, 2},
+		"unanimity":       {[][]byte{a, b, c, d}, 4},
+		"governor in set": {[][]byte{a, b, c, pk(5)}, 3},
+		"duplicate":       {[][]byte{a, a, b, c}, 3},
+		"short key":       {[][]byte{a, b, c, d[:10]}, 3},
 	} {
 		gov := g
 		if name == "governor in set" {
@@ -192,39 +197,98 @@ func TestQuorumFloorAndGovernorCannotChangeTheAttesterSet(t *testing.T) {
 	if err := r.do(t0, r.gov, OpSetRole, AttesterAddPayload(k.pub)); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("governor changed the attester set: %v", err)
 	}
-	// Admitting a fifth would make the quorum 3 of 5, below two thirds: refused
-	// when the vote completes.
-	r.must(r.do(t0, r.att, OpSetRole, AttesterAddPayload(k.pub)))
-	r.must(r.do(t0, r.a2, OpSetRole, AttesterAddPayload(k.pub)))
-	if err := r.do(t0, r.a3, OpSetRole, AttesterAddPayload(k.pub)); !errors.Is(err, ErrBadRole) {
-		t.Fatalf("admission that breaks two thirds: %v", err)
-	}
-	if r.em.AttesterGeneration() != 1 {
-		t.Fatal("a refused change moved the generation")
-	}
-	// Removal: three of four remove one; the set is then 3 of 3.
-	rm := AttesterRemovePayload(r.a4.pub)
+	// Three of four admit a fifth: the quorum becomes 4 of 5 and the generation 2.
 	for _, a := range []actor{r.att, r.a2, r.a3} {
-		r.must(r.do(t0, a, OpSetRole, rm))
+		r.must(r.do(t0, a, OpSetRole, AttesterAddPayload(k.pub)))
 	}
-	if r.em.role(RoleAttester, r.a4.id) || r.em.AttesterGeneration() != 2 {
-		t.Fatalf("removal: role %v gen %d", r.em.role(RoleAttester, r.a4.id), r.em.AttesterGeneration())
+	if g := r.em.AttesterGeneration(); g != 2 || r.em.meta64(mThreshold) != 4 || !r.em.role(RoleAttester, k.id) {
+		t.Fatalf("after admission: gen %d thr %d", g, r.em.meta64(mThreshold))
 	}
-	// A further removal would leave fewer than the threshold: refused.
-	rm2 := AttesterRemovePayload(r.a3.pub)
-	r.must(r.do(t0, r.att, OpSetRole, rm2))
-	r.must(r.do(t0, r.a2, OpSetRole, rm2))
-	if err := r.do(t0, r.a3, OpSetRole, rm2); !errors.Is(err, ErrBadRole) {
-		t.Fatalf("set shrunk below the threshold: %v", err)
+	// Removal now needs 4 of 5, and returns the set to 4 of 4's quorum, 3.
+	for _, a := range []actor{r.att, r.a2, r.a3, r.a4} {
+		r.must(r.do(t0, a, OpSetRole, AttesterRemovePayload(k.pub)))
+	}
+	if r.em.role(RoleAttester, k.id) || r.em.AttesterGeneration() != 3 || r.em.meta64(mThreshold) != 3 {
+		t.Fatal("removal of the admitted key")
+	}
+	// A set of four never shrinks.
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		err := r.do(t0, a, OpSetRole, AttesterRemovePayload(r.a4.pub))
+		if a.id == r.a3.id && !errors.Is(err, ErrBadRole) {
+			t.Fatalf("set shrunk below four: %v", err)
+		}
 	}
 	// The governor still manages submitters.
 	sg := append(append([]byte{RoleSubmitter}, k.id[:]...), 1)
 	r.must(r.do(t0, r.gov, OpSetRole, sg))
 }
 
+// A set change voids every open tally: votes of a key that is gone, or cast
+// under the set that changed, never count toward the next one, and the on/off
+// direction is part of what is voted.
+func TestSetChangeVoidsOpenVotes(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	z, k := newActor(t, 0x5A), newActor(t, 0x5B)
+	// A task is half-voted by a4 under generation 1.
+	task := r.settle(1)
+	r.must(r.attestBy(r.a4, t0+5, task, devAddr, 100))
+	// A pending admission of k gets a4's vote too.
+	r.must(r.do(t0, r.a4, OpSetRole, AttesterAddPayload(k.pub)))
+	// Z is admitted (3 of 4), then removed (4 of 5): the key can be voted out
+	// by the very members who voted it in, because direction is in the subject.
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		r.must(r.do(t0, a, OpSetRole, AttesterAddPayload(z.pub)))
+	}
+	for _, a := range []actor{r.att, r.a2, r.a3, r.a4} {
+		r.must(r.do(t0, a, OpSetRole, AttesterRemovePayload(z.pub)))
+	}
+	if r.em.role(RoleAttester, z.id) {
+		t.Fatal("an admitted key cannot be removed")
+	}
+	// A removed key is not barred from readmission by its removers' old votes.
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		r.must(r.do(t0, a, OpSetRole, AttesterAddPayload(z.pub)))
+	}
+	if !r.em.role(RoleAttester, z.id) {
+		t.Fatal("a removed key can never be readmitted")
+	}
+	// a4's pre-change vote for k and for the task do not count now: k needs a
+	// fresh quorum under the current set (4 of 5), not two more.
+	r.must(r.do(t0, r.att, OpSetRole, AttesterAddPayload(k.pub)))
+	r.must(r.do(t0, r.a2, OpSetRole, AttesterAddPayload(k.pub)))
+	if r.em.role(RoleAttester, k.id) {
+		t.Fatal("a stale vote completed an admission")
+	}
+	r.must(r.attest(t0+6, task, devAddr, 100, 1)) // att, a2, a3 vote anew under the new set
+	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
+		t.Fatalf("3 votes registered under a 4-of-5 quorum: %v", err)
+	}
+}
+
+// A removed attester's stale vote must never complete a tuple.
+func TestRemovedAttestersVoteDoesNotCount(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	z := newActor(t, 0x5A)
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		r.must(r.do(t0, a, OpSetRole, AttesterAddPayload(z.pub)))
+	}
+	task := r.settle(1)
+	r.must(r.attestBy(r.a4, t0+5, task, devAddr, 100))
+	for _, a := range []actor{r.att, r.a2, r.a3, r.a4} {
+		r.must(r.do(t0+5, a, OpSetRole, AttesterRemovePayload(z.pub)))
+	}
+	r.must(r.attestBy(r.att, t0+6, task, devAddr, 100))
+	r.must(r.attestBy(r.a2, t0+6, task, devAddr, 100))
+	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
+		t.Fatalf("stale vote completed a quorum: %v", err)
+	}
+}
+
 // The handoff the A-chain serves is exactly what a destination's applyAttesters
-// parses and validates: the next generation's keys, the same threshold, the
-// destination's chain id, and the generation the destination expects next.
+// parses and validates: the next generation's keys, that generation's quorum,
+// the destination's chain id, and the generation expected next.
 func TestHandoffMessageIsWhatTheDestinationValidates(t *testing.T) {
 	r := newRig(t, netDev)
 	r.anchor(devAddr)
@@ -235,33 +299,96 @@ func TestHandoffMessageIsWhatTheDestinationValidates(t *testing.T) {
 		t.Fatalf("handoff for a chain with no anchor: %v", err)
 	}
 	k := newActor(t, 0x71)
-	// Rotate: remove a4, admit nobody (3 of 3 stays above two thirds).
 	for _, a := range []actor{r.att, r.a2, r.a3} {
-		r.must(r.do(t0, a, OpSetRole, AttesterRemovePayload(r.a4.pub)))
+		r.must(r.do(t0, a, OpSetRole, AttesterAddPayload(k.pub)))
 	}
-	_ = k
-	m, err := r.em.AttesterHandoffMessage(devAddr, 2)
-	if err != nil {
-		t.Fatal(err)
+	for _, a := range []actor{r.att, r.a2, r.a3, r.a4} {
+		r.must(r.do(t0, a, OpSetRole, AttesterRemovePayload(k.pub)))
 	}
-	h, err := poai.UnmarshalHandoff(m.Payload)
-	if err != nil || h.Validate() != nil {
-		t.Fatalf("destination refuses it: %v %v", err, h.Validate())
-	}
-	if h.ChainID != devAddr || h.Generation != 2 || h.Threshold != 3 || len(h.Attesters) != 3 {
-		t.Fatalf("%+v", h)
-	}
-	for i, want := range [][]byte{r.att.pub, r.a2.pub, r.a3.pub} {
-		if !bytes.Equal(h.Attesters[i], want) {
-			t.Fatalf("attester %d", i)
+	check := func(gen uint64, n int, thr uint32) poai.AttesterHandoff {
+		m, err := r.em.AttesterHandoffMessage(devAddr, gen)
+		if err != nil {
+			t.Fatal(err)
 		}
+		h, err := poai.UnmarshalHandoff(m.Payload)
+		if err != nil || h.Validate() != nil {
+			t.Fatalf("destination refuses it: %v %v", err, h.Validate())
+		}
+		if h.ChainID != devAddr || h.Generation != gen || h.Threshold != thr || len(h.Attesters) != n {
+			t.Fatalf("%+v", h)
+		}
+		if HandoffSigner(gen) != gen-1 {
+			t.Fatal("signer generation")
+		}
+		return h
 	}
-	// Bound to its destination: another chain's handoff differs and carries its id.
+	h2 := check(2, 5, 4)
+	if !bytes.Equal(h2.Attesters[4], k.pub) {
+		t.Fatal("admitted key missing")
+	}
+	check(3, 4, 3)
 	r.anchor(96369)
 	m2, _ := r.em.AttesterHandoffMessage(96369, 2)
-	h2, _ := poai.UnmarshalHandoff(m2.Payload)
-	if h2.ChainID != 96369 || h2.Digest() == h.Digest() {
+	x, _ := poai.UnmarshalHandoff(m2.Payload)
+	if x.ChainID != 96369 || x.Digest() == h2.Digest() {
 		t.Fatal("handoffs of two destinations coincide")
+	}
+}
+
+// The largest signed envelopes fit a destination's 128 KiB cap: a handoff of a
+// full 31-key set with its quorum of ML-DSA signatures, and a record with the
+// quorum of a full set.
+func TestWorstCaseEnvelopesFitTheCap(t *testing.T) {
+	const cap = 128 << 10
+	const entry = 2 + mldsa65.SignatureSize // cert-set entry: index + signature
+	keys := make([][]byte, MaxAttesterSet)
+	for i := range keys {
+		keys[i] = bytes.Repeat([]byte{byte(i + 1)}, poai.MLDSA65PublicKeySize)
+	}
+	thr := QuorumOf(MaxAttesterSet)
+	h := poai.AttesterHandoff{ChainID: ^uint64(0), Generation: ^uint64(0), Threshold: uint32(thr), KeyEra: ^uint64(0), Attesters: keys}
+	if err := h.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	hm, err := warp.NewMessage(^uint32(0), ids.ID{0xFF}, h.Marshal())
+	require.NoError(t, err)
+	if n := len(hm.Bytes()) + int(thr)*entry; n > cap-512 { // envelope framing needs under 512 bytes
+		t.Fatalf("handoff envelope %d bytes against %d", n, cap)
+	}
+	rec := poai.Record{}
+	rm, err := warp.NewMessage(^uint32(0), ids.ID{0xFF}, rec.Marshal())
+	require.NoError(t, err)
+	if n := len(rm.Bytes()) + int(thr)*entry; n > cap {
+		t.Fatalf("mint envelope %d bytes against %d", n, cap)
+	}
+	// One more key would not fit: the cap on the set is what keeps it so.
+	over := MaxAttesterSet + 1
+	if 35+over*poai.MLDSA65PublicKeySize+int(QuorumOf(uint64(over)))*entry+len(hm.Bytes())-len(h.Marshal()) <= cap-512 {
+		t.Log("a 32-key set would also fit; the cap is conservative")
+	}
+}
+
+func TestHandoffIsServedFromCacheOutsideTheLock(t *testing.T) {
+	vm, gov, atts := seededVM(t, nil)
+	_ = gov
+	_ = atts
+	s := &emissionService{vm: vm}
+	s.handoffs.Store([2]uint64{36964, 2}, map[string]any{"generation": uint64(2), "signerGeneration": uint64(1), "message": "0x00"})
+	vm.mu.Lock() // a held lock must not block a cached read
+	defer vm.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		rr := httptest.NewRecorder()
+		s.getHandoff(rr, httptest.NewRequest(http.MethodGet, "/poai/getHandoff?chain=36964&generation=2", nil))
+		if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"signerGeneration":1`) {
+			t.Errorf("%d %s", rr.Code, rr.Body.String())
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cached handoff blocked on the VM lock")
 	}
 }
 

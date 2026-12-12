@@ -32,6 +32,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/luxfi/geth/common"
 )
@@ -56,7 +57,10 @@ func emissionRoutes(vm *VM) map[string]http.Handler {
 	}
 }
 
-type emissionService struct{ vm *VM }
+type emissionService struct {
+	vm       *VM
+	handoffs sync.Map // [2]uint64{chain, generation} -> served reply
+}
 
 func reply(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
@@ -114,24 +118,36 @@ func (s *emissionService) getParams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *emissionService) getHandoff(w http.ResponseWriter, r *http.Request) {
-	em, ok := s.view(w, r)
-	if !ok {
-		return
-	}
 	chain, e1 := strconv.ParseUint(r.URL.Query().Get("chain"), 10, 64)
 	gen, e2 := strconv.ParseUint(r.URL.Query().Get("generation"), 10, 64)
 	if e1 != nil || e2 != nil {
 		reply(w, nil, ErrEmissionOp)
 		return
 	}
+	// A handoff to (chain, generation) never changes once that generation
+	// exists, so it is cached and served without the VM lock.
+	k := [2]uint64{chain, gen}
+	if v, ok := s.handoffs.Load(k); ok {
+		reply(w, v, nil)
+		return
+	}
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
 	s.vm.mu.Lock()
-	defer s.vm.mu.Unlock()
 	m, err := em.AttesterHandoffMessage(chain, gen)
+	s.vm.mu.Unlock()
 	if err != nil {
 		reply(w, nil, err)
 		return
 	}
-	reply(w, map[string]any{"generation": gen, "current": em.AttesterGeneration(), "message": "0x" + hex.EncodeToString(m.Bytes())}, nil)
+	out := map[string]any{
+		"generation": gen, "signerGeneration": HandoffSigner(gen),
+		"message": "0x" + hex.EncodeToString(m.Bytes()),
+	}
+	s.handoffs.Store(k, out)
+	reply(w, out, nil)
 }
 
 func (s *emissionService) getEra(w http.ResponseWriter, r *http.Request) {
