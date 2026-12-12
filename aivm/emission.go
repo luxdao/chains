@@ -795,6 +795,7 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 type ReplayPin struct {
 	Epochs     uint32
 	Cumulative uint256.Int
+	ClaimsRoot [32]byte // the root of the replay claims; the anchor must carry it
 }
 
 // canonicalPins are the replays that are known and cannot be admitted any other
@@ -808,7 +809,7 @@ var canonicalPins = map[uint64]ReplayPin{
 // allowChain admits (or withdraws) a chain id with its replay pin. The A-chain
 // of each network admits only its own chains, so an anchor is accepted only on
 // the ledger of the network it belongs to. Payload: chainId(8) | on(1) |
-// replayEpochs(4) | cumulative(32). A pin, once recorded for a chain, is never
+// replayEpochs(4) | cumulative(32) | claimsRoot(32). A pin, once recorded for a chain, is never
 // changed; a chain with a canonical pin is admitted with exactly that pin.
 func (e *Emission) allowChain(p []byte) error {
 	if len(p) != allowChainSize || p[8] > 1 {
@@ -816,9 +817,10 @@ func (e *Emission) allowChain(p []byte) error {
 	}
 	chain := binary.BigEndian.Uint64(p)
 	pin := ReplayPin{Epochs: binary.BigEndian.Uint32(p[9:])}
-	pin.Cumulative.SetBytes(p[13:])
+	pin.Cumulative.SetBytes(p[13:45])
+	copy(pin.ClaimsRoot[:], p[45:])
 	if p[8] == 0 {
-		if pin.Epochs != 0 || !pin.Cumulative.IsZero() {
+		if pin.Epochs != 0 || !pin.Cumulative.IsZero() || pin.ClaimsRoot != [32]byte{} {
 			return ErrEmissionOp
 		}
 		e.st.SetState(slotHash(nsEmitAllow, u64h(chain)), common.Hash{})
@@ -841,16 +843,17 @@ func (e *Emission) allowChain(p []byte) error {
 	return nil
 }
 
-const allowChainSize = 8 + 1 + 4 + 32
+const allowChainSize = 8 + 1 + 4 + 32 + 32
 
 // Pin is the replay pin a chain was admitted with.
 func (e *Emission) Pin(chain uint64) (ReplayPin, bool) {
 	b := getBlob(e.st, nsEmitPin, u64h(chain))
-	if len(b) != 36 {
+	if len(b) != 68 {
 		return ReplayPin{}, false
 	}
 	pin := ReplayPin{Epochs: binary.BigEndian.Uint32(b)}
-	pin.Cumulative.SetBytes(b[4:])
+	pin.Cumulative.SetBytes(b[4:36])
+	copy(pin.ClaimsRoot[:], b[36:])
 	return pin, true
 }
 
@@ -863,12 +866,12 @@ func AllowChainPayload(chain uint64, on bool) []byte {
 func AllowChainPinPayload(chain uint64, on bool, pin ReplayPin) []byte {
 	b := binary.BigEndian.AppendUint64(nil, chain)
 	if !on {
-		return append(append(b, 0), make([]byte, 36)...)
+		return append(append(b, 0), make([]byte, 68)...)
 	}
 	b = append(b, 1)
 	b = binary.BigEndian.AppendUint32(b, pin.Epochs)
 	c := pin.Cumulative.Bytes32()
-	return append(b, c[:]...)
+	return append(append(b, c[:]...), pin.ClaimsRoot[:]...)
 }
 
 func (e *Emission) setRole(voter common.Hash, p []byte) error {
@@ -1038,7 +1041,7 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 	if !sum.Eq(&a.Cumulative) || a.ReplayEpochs != n {
 		return ErrAnchorMismatch
 	}
-	if pin, _ := e.Pin(a.ChainID); a.ReplayEpochs != pin.Epochs || !a.Cumulative.Eq(&pin.Cumulative) {
+	if pin, _ := e.Pin(a.ChainID); a.ReplayEpochs != pin.Epochs || !a.Cumulative.Eq(&pin.Cumulative) || a.ClaimsRoot != pin.ClaimsRoot {
 		return ErrReplayPin
 	}
 	info := e.eraInfo(0)
@@ -1466,7 +1469,7 @@ func (e *Emission) Attestation(chain uint64) (poai.AnchorAttestation, error) {
 	if err != nil {
 		return poai.AnchorAttestation{}, err
 	}
-	return poai.AnchorAttestation{ChainID: chain, Generation: uint32(gen), AnchorDigest: a.Digest(), SeqFloor: e.seqFloor(chain), Era: a.Era, ReplayEpochs: a.ReplayEpochs}, nil
+	return poai.AnchorAttestation{ChainID: chain, Generation: uint32(gen), AnchorDigest: a.Digest(), SeqFloor: e.seqFloor(chain), Era: a.Era, ReplayEpochs: a.ReplayEpochs, ClaimsRoot: a.ClaimsRoot, Cumulative: a.Cumulative}, nil
 }
 
 // AnchorMessage is the unsigned warp message for a chain's AnchorAttestation.
