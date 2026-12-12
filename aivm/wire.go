@@ -78,6 +78,8 @@ const (
 //	ResultBlob  bytes @ 153
 //	PRegLens    list  @ 161  (u32 per ProviderReg JSON length)
 //	PRegBlob    bytes @ 169
+//	EmitLens    list  @ 177  (u32 per signed emission op length)
+//	EmitBlob    bytes @ 185
 const (
 	blkKind       = 0
 	blkParent     = 1
@@ -93,7 +95,9 @@ const (
 	blkResBlob    = 153
 	blkPRegLens   = 161
 	blkPRegBlob   = 169
-	blkSize       = 177
+	blkEmitLens   = 177
+	blkEmitBlob   = 185
+	blkSize       = 193
 )
 
 // Marshal encodes the block (excluding the derived ID_/cache fields) to
@@ -113,9 +117,12 @@ func (blk *Block) Marshal() ([]byte, error) {
 		return nil, fmt.Errorf("aivm block: provider registrations: %w", err)
 	}
 
+	emitLens, emitBlob := packObjs(blk.EmissionOps, func(b []byte) []byte { return b })
+
 	b := zap.NewBuilder(zap.HeaderSize + blkSize + len(intentBlob) + len(taskBlob) +
-		len(resBlob) + len(pregBlob) +
-		4*(len(intentLens)+len(taskLens)+len(resLens)+len(pregLens)) + 256)
+		len(resBlob) + len(pregBlob) + len(emitBlob) +
+		4*(len(intentLens)+len(taskLens)+len(resLens)+len(pregLens)+len(emitLens)) + 256)
+	emitLensOff := writeU32List(b, emitLens)
 	intentLensOff := writeU32List(b, intentLens)
 	taskLensOff := writeU32List(b, taskLens)
 	resLensOff := writeU32List(b, resLens)
@@ -136,6 +143,8 @@ func (blk *Block) Marshal() ([]byte, error) {
 	ob.SetBytes(blkResBlob, resBlob)
 	ob.SetList(blkPRegLens, pregLensOff, len(pregLens))
 	ob.SetBytes(blkPRegBlob, pregBlob)
+	ob.SetList(blkEmitLens, emitLensOff, len(emitLens))
+	ob.SetBytes(blkEmitBlob, emitBlob)
 	ob.FinishAsRoot()
 	return b.Finish(), nil
 }
@@ -170,6 +179,14 @@ func parseBlock(data []byte, blk *Block) error {
 		return err
 	}
 	if blk.ProviderRegs, err = unpackJSON[ProviderReg](readU32List(o, blkPRegLens), o.Bytes(blkPRegBlob)); err != nil {
+		return err
+	}
+	if blk.EmissionOps, err = unpackObjs(readU32List(o, blkEmitLens), o.Bytes(blkEmitBlob), func(b []byte) ([]byte, error) {
+		if len(b) > MaxOpSize {
+			return nil, ErrEmissionOp
+		}
+		return append([]byte(nil), b...), nil
+	}); err != nil {
 		return err
 	}
 	return nil

@@ -295,6 +295,18 @@ func TestVMCreateHandlers(t *testing.T) {
 		"/rewards/stats",
 		"/stats",
 		"/merkle",
+		"/poai/getParams",
+		"/poai/getEra",
+		"/poai/getAnchor",
+		"/poai/getRecord",
+		"/poai/getNonce",
+		"/poai/submitAnchor",
+		"/poai/supersedeAnchor",
+		"/poai/updateParams",
+		"/poai/attest",
+		"/poai/issue",
+		"/poai/allowChain",
+		"/poai/setRole",
 		"/health",
 	}, keys)
 }
