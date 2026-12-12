@@ -22,7 +22,7 @@ import (
 // A-chain's route root, e.g. https://api.lux.cloud/v1/chain/A.
 type EmissionClient struct {
 	BaseURL   string
-	NetworkID uint32 // the network class of the A-chain being addressed
+	NetworkID uint32 // the A-chain's own network id (1/2/3/1337); binds the signed op, not the anchor
 	HTTP      *http.Client
 }
 
@@ -66,7 +66,7 @@ func (c *EmissionClient) SubmitAnchor(ctx context.Context, sk *mldsa65.PrivateKe
 	if err != nil {
 		return err
 	}
-	op, err := SignOp(sk, pub, c.NetworkID, OpSubmitAnchor, nonce, AnchorPayload(c.NetworkID, a))
+	op, err := SignOp(sk, pub, c.NetworkID, OpSubmitAnchor, nonce, AnchorPayload(a))
 	if err != nil {
 		return err
 	}

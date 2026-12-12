@@ -304,6 +304,9 @@ func TestVMCreateHandlers(t *testing.T) {
 		"/poai/supersedeAnchor",
 		"/poai/updateParams",
 		"/poai/attest",
+		"/poai/issue",
+		"/poai/allowChain",
+		"/poai/setRole",
 		"/health",
 	}, keys)
 }

@@ -259,6 +259,12 @@ func (vm *VM) SeedEmission(governor common.Hash, p poai.Params) error {
 	})
 }
 
+// DefaultEmissionParams are the HIP-0001 defaults anchored at the configured
+// era-0 start.
+func (vm *VM) DefaultEmissionParams() poai.Params {
+	return poai.Default(vm.config.PoAIGenesisStart)
+}
+
 // Emission is a read handle on the committed ledger.
 func (vm *VM) Emission() *Emission {
 	return NewEmission(vm.qstate, vm.networkID, vm.chainID)

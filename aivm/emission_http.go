@@ -15,7 +15,10 @@ package aivm
 //	POST /poai/submitAnchor     {"op":"0x<signed OpSubmitAnchor>"}
 //	POST /poai/supersedeAnchor  {"op":"0x<signed OpSupersedeAnchor>"}   (non-mainnet only)
 //	POST /poai/updateParams     {"op":"0x<signed OpUpdateParams>"}
-//	POST /poai/attest           {"op":"0x<signed OpAttest>"}
+//	POST /poai/attest           {"op":"0x<signed OpAttest or OpReplay>"}
+//	POST /poai/issue            {"op":"0x<signed OpIssue>"}
+//	POST /poai/allowChain       {"op":"0x<signed OpAllowChain>"}
+//	POST /poai/setRole          {"op":"0x<signed OpSetRole>"}
 //
 // The kind inside the signed op, not the route, decides what runs; a route that
 // receives an op of another kind refuses it, so the names cannot lie.
@@ -24,6 +27,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,7 +45,10 @@ func emissionRoutes(vm *VM) map[string]http.Handler {
 		"/poai/submitAnchor":    s.write(OpSubmitAnchor),
 		"/poai/supersedeAnchor": s.write(OpSupersedeAnchor),
 		"/poai/updateParams":    s.write(OpUpdateParams),
-		"/poai/attest":          s.write(OpAttest),
+		"/poai/attest":          s.write(OpAttest, OpReplay),
+		"/poai/issue":           s.write(OpIssue),
+		"/poai/allowChain":      s.write(OpAllowChain),
+		"/poai/setRole":         s.write(OpSetRole),
 	}
 }
 
@@ -78,9 +85,9 @@ func (s *emissionService) getParams(w http.ResponseWriter, r *http.Request) {
 	defer s.vm.mu.Unlock()
 	p, err := em.Params()
 	reply(w, map[string]any{
-		"epoch": p.Epoch, "rate": p.Rate.Dec(), "qualityMin": p.QualityMin,
-		"userBps": p.UserBps, "providerBps": p.ProviderBps, "burnBps": p.BurnBps,
-		"eraSeconds": p.EraSeconds, "claimTTL": p.ClaimTTL, "genesisStart": p.GenesisStart,
+		"epoch": p.Epoch, "ceiling": p.Ceiling.Dec(), "qualityMin": p.QualityMin,
+		"userBps": p.UserBps, "providerBps": p.ProviderBps,
+		"eraSeconds": p.EraSeconds, "eraEpochs": p.EraEpochs, "claimTTL": p.ClaimTTL, "genesisStart": p.GenesisStart,
 		"message": paramsMessageHex(em),
 	}, err)
 }
@@ -94,7 +101,7 @@ func (s *emissionService) getEra(w http.ResponseWriter, r *http.Request) {
 	defer s.vm.mu.Unlock()
 	e, err := em.Era()
 	reply(w, map[string]any{
-		"index": e.Index, "start": e.Start, "seconds": e.Seconds,
+		"index": e.Index, "start": e.Start, "seconds": e.Seconds, "epochs": e.Epochs,
 		"cumulative": e.Cumulative.Dec(), "cap": e.Cap.Dec(), "seq": e.Seq,
 		"root": em.Root().Hex(),
 	}, err)
@@ -171,7 +178,7 @@ func (s *emissionService) getNonce(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]uint64{"nonce": em.Nonce(common.BytesToHash(k))}, nil)
 }
 
-func (s *emissionService) write(kind uint8) http.Handler {
+func (s *emissionService) write(kinds ...uint8) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -190,7 +197,7 @@ func (s *emissionService) write(kind uint8) http.Handler {
 			return
 		}
 		op, err := ParseOp(raw)
-		if err != nil || op.Kind != kind {
+		if err != nil || !slices.Contains(kinds, op.Kind) {
 			reply(w, nil, ErrEmissionOp)
 			return
 		}

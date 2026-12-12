@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	netDev  = uint32(1337)
-	t0      = uint64(1_000_000)
-	devAddr = uint64(36963)
+	t0      = uint64(1789776000) // era 0 start, 2026-09-19 00:00:00 UTC
+	netDev  = uint32(36964)      // an A-chain whose network id is a sovereign devnet id
+	devAddr = uint64(36964)
+	big     = uint64(4_000_000_000) // requests large enough for pro-rata and the budget to bind
 )
 
 type actor struct {
@@ -38,19 +39,30 @@ func newActor(t testing.TB, seed byte) actor {
 }
 
 type rig struct {
-	t    testing.TB
-	st   *MemState
-	em   *Emission
-	gov  actor
-	att  actor
-	sub  actor
-	nonc map[common.Hash]uint64
+	t   testing.TB
+	st  *MemState
+	em  *Emission
+	gov actor
+	att actor
+	sub actor
 }
 
-func newRig(t testing.TB, net uint32) *rig {
+// wide is the parameter set whose per-request ceiling is the maximum and whose
+// eras have 4096 epochs, so an epoch budget is small enough for pro-rata and
+// for the budget itself to bind.
+func wide() poai.Params {
+	p := poai.Default(t0)
+	p.Ceiling = *uint256.NewInt(1_000_000_000_000_000_000)
+	p.EraEpochs = 4096
+	return p
+}
+
+func newRig(t testing.TB, net uint32) *rig { return newRigP(t, net, poai.Default(t0)) }
+
+func newRigP(t testing.TB, net uint32, p poai.Params) *rig {
 	st := NewMemState()
-	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3), nonc: map[common.Hash]uint64{}}
-	if err := r.em.Init(r.gov.id, poai.Default(t0)); err != nil {
+	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3)}
+	if err := r.em.Init(r.gov.id, p); err != nil {
 		t.Fatal(err)
 	}
 	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.att.id[:]...), 1))
@@ -70,19 +82,34 @@ func (r *rig) do(ts uint64, a actor, kind uint8, payload []byte) error {
 	return r.em.Apply(ts, r.sign(a, kind, payload))
 }
 
-func anchorFor(chain uint64, cum uint64, era uint32) poai.Anchor {
-	a := poai.Anchor{ChainID: chain, GenesisHash: [32]byte{1}, StateRoot: [32]byte{2}, ClaimsRoot: [32]byte{3},
-		ReplayLedger: [32]byte{4}, SupplyTable: [32]byte{5}, Era: era}
-	a.Cumulative.SetUint64(cum)
-	return a
-}
-
-func (r *rig) anchor(chain, cum uint64) {
-	a := anchorFor(chain, cum, 0)
-	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(r.em.netID, &a)); err != nil {
+func (r *rig) must(err error) {
+	r.t.Helper()
+	if err != nil {
 		r.t.Fatal(err)
 	}
 }
+
+func (r *rig) allow(chain uint64) {
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPayload(chain, true)))
+}
+
+func anchorFor(chain uint64, cum *uint256.Int) poai.Anchor {
+	a := poai.Anchor{ChainID: chain, GenesisHash: [32]byte{1}, StateRoot: [32]byte{2}, ClaimsRoot: [32]byte{3},
+		ReplayLedger: [32]byte{4}, SupplyTable: [32]byte{5}}
+	if cum != nil {
+		a.Cumulative.Set(cum)
+	}
+	return a
+}
+
+// anchor admits and anchors a chain with no replay (zero genesis emission).
+func (r *rig) anchor(chain uint64) {
+	r.allow(chain)
+	a := anchorFor(chain, nil)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+}
+
+func (r *rig) epochEnd(era, epoch uint32) uint64 { return r.em.eraInfo(era).epochEnd(epoch) }
 
 // settle fabricates a settled task, the one precondition attestation reads.
 func (r *rig) settle(n byte) common.Hash {
@@ -92,151 +119,372 @@ func (r *rig) settle(n byte) common.Hash {
 	return id
 }
 
-func (r *rig) attest(ts uint64, task common.Hash, dest uint64, q uint8) error {
-	return r.do(ts, r.att, OpAttest, AttestPayload(task, dest, common.Address{1}, common.Address{2}, q))
+func (r *rig) attest(ts uint64, task common.Hash, dest uint64, q uint8, req uint64) error {
+	return r.do(ts, r.att, OpAttest, AttestPayload(task, dest, common.Address{1}, common.Address{2}, q, uint32(req)))
 }
 
-func claimOf(r *rig, task common.Hash) [32]byte {
-	return poai.ClaimID(task, r.st.GetState(slotHash(nsTaskIntent, task)))
+func (r *rig) issue(ts uint64, task common.Hash) error {
+	return r.do(ts, r.att, OpIssue, IssuePayload(r.em.ClaimOf(task)))
 }
 
-func TestAttestIssuesCheckedRecordWithGaplessSeq(t *testing.T) {
-	r := newRig(t, netDev)
-	r.anchor(devAddr, 0)
-	for i := byte(1); i <= 3; i++ {
-		if err := r.attest(t0+10, r.settle(i), devAddr, 80); err != nil {
+func (r *rig) record(task common.Hash) IssuedRecord {
+	ir, err := r.em.Record(r.em.ClaimOf(task))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return ir
+}
+
+func TestProRataSharesTheEpochBudgetAndNeverExceedsIt(t *testing.T) {
+	r := newRigP(t, netDev, wide())
+	r.anchor(devAddr)
+	// two claims in epoch 0: work 4e9*100 and 4e9*50
+	a, b := r.settle(1), r.settle(2)
+	r.must(r.attest(t0+5, a, devAddr, 100, big))
+	r.must(r.attest(t0+6, b, devAddr, 50, big))
+	if err := r.issue(t0+10, a); !errors.Is(err, ErrEpochOpen) {
+		t.Fatalf("issued before the epoch closed: %v", err)
+	}
+	end := r.epochEnd(0, 0)
+	r.must(r.issue(end, a))
+	r.must(r.issue(end, b))
+	ra, rb := r.record(a).Record, r.record(b).Record
+	p := wide()
+	for _, x := range []poai.Record{ra, rb} {
+		if err := x.Check(&p); err != nil {
 			t.Fatal(err)
 		}
-		ir, err := r.em.Record(claimOf(r, common.Hash{0xAA, i}))
-		if err != nil || ir.Record.Seq != uint64(i) || ir.Void {
-			t.Fatalf("seq %d: %+v %v", i, ir, err)
-		}
-		p := poai.Default(t0)
-		if err := ir.Record.Check(&p); err != nil {
-			t.Fatal(err)
+		if x.Epoch != 0 || x.EraEpochs != 4096 {
+			t.Fatalf("epoch %d of %d", x.Epoch, x.EraEpochs)
 		}
 	}
-	if e, _ := r.em.Era(); e.Seq != 3 || e.Cumulative.Uint64() != 3*8_000_000_000_000_000 {
-		t.Fatalf("era %+v", e)
+	if ra.EpochWork != 600_000_000_000 || ra.Seq != 1 || rb.Seq != 2 {
+		t.Fatalf("epoch work %d seqs %d %d", ra.EpochWork, ra.Seq, rb.Seq)
+	}
+	// 2/3 and 1/3 of the budget, rounded down; together never above it.
+	var sum uint256.Int
+	sum.Add(&ra.Gross, &rb.Gross)
+	if sum.Gt(&ra.EpochBudget) || !rb.CumulativeAfter.Eq(&sum) {
+		t.Fatalf("paid %v of %v", sum.Dec(), ra.EpochBudget.Dec())
+	}
+	two := new(uint256.Int).Mul(&rb.Gross, uint256.NewInt(2))
+	if d := new(uint256.Int).Sub(&ra.Gross, two); d.Gt(uint256.NewInt(2)) {
+		t.Fatalf("not pro-rata: %v vs %v", ra.Gross.Dec(), rb.Gross.Dec())
 	}
 }
 
-func TestDoubleAttestationRefusedAnyDestination(t *testing.T) {
+func TestCeilingBindsPerRequestAndUnpaidBudgetIsNotMintedOrCarried(t *testing.T) {
+	r := newRig(t, netDev) // ceiling 0.01 AI
+	r.anchor(devAddr)
+	a := r.settle(1)
+	r.must(r.attest(t0+5, a, devAddr, 100, 7))
+	r.must(r.issue(r.epochEnd(0, 0), a))
+	g := r.record(a).Record.Gross
+	if g.Uint64() != 7*10_000_000_000_000_000 {
+		t.Fatalf("ceiling x requests, got %v", g.Dec())
+	}
+	// Epoch 1 has the SAME budget: nothing carried from epoch 0's unpaid remainder.
+	b := r.settle(2)
+	r.must(r.attest(r.epochEnd(0, 0)+5, b, devAddr, 100, 7))
+	r.must(r.issue(r.epochEnd(0, 1), b))
+	rb := r.record(b).Record
+	ba := r.record(a).Record.EpochBudget
+	if rb.Epoch != 1 || !rb.EpochBudget.Eq(&ba) || !rb.CumulativeAfter.Eq(&rb.Gross) {
+		t.Fatalf("carry or shared cumulative: %+v", rb)
+	}
+	if e, _ := r.em.Era(); e.Cumulative.Uint64() != 14*10_000_000_000_000_000 {
+		t.Fatalf("era total %v", e.Cumulative.Dec())
+	}
+}
+
+func TestDoubleRegistrationRefusedAnyDestination(t *testing.T) {
 	r := newRig(t, netDev)
-	r.anchor(devAddr, 0)
-	r.anchor(96369, 0)
+	r.anchor(devAddr)
+	r.anchor(96369)
 	task := r.settle(1)
-	if err := r.attest(t0, task, devAddr, 100); err != nil {
-		t.Fatal(err)
-	}
+	r.must(r.attest(t0, task, devAddr, 100, 1))
 	for _, dest := range []uint64{devAddr, 96369} {
-		if err := r.attest(t0+1, task, dest, 100); !errors.Is(err, ErrClaimSpent) {
+		if err := r.attest(t0+1, task, dest, 100, 1); !errors.Is(err, ErrClaimSpent) {
 			t.Fatalf("dest %d: %v", dest, err)
 		}
 	}
+	r.must(r.issue(r.epochEnd(0, 0), task))
+	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrClaimSpent) {
+		t.Fatalf("double issue: %v", err)
+	}
+	if err := r.attest(r.epochEnd(0, 0)+1, task, devAddr, 100, 1); !errors.Is(err, ErrClaimSpent) {
+		t.Fatalf("re-register after issue: %v", err)
+	}
 	if e, _ := r.em.Era(); e.Seq != 1 {
-		t.Fatal("refused attestation moved the ledger")
+		t.Fatal("refused ops moved the ledger")
 	}
 }
 
 func TestAttestRefusals(t *testing.T) {
 	r := newRig(t, netDev)
-	r.anchor(devAddr, 0)
-	if err := r.attest(t0, r.settle(1), 7, 50); !errors.Is(err, ErrNoAnchor) {
+	r.anchor(devAddr)
+	if err := r.attest(t0, r.settle(1), 7, 50, 1); !errors.Is(err, ErrNoAnchor) {
 		t.Fatalf("unanchored dest: %v", err)
 	}
-	unsettled := common.Hash{0xBB}
-	if err := r.attest(t0, unsettled, devAddr, 50); !errors.Is(err, ErrTaskNotSettled) {
+	if err := r.attest(t0, common.Hash{0xBB}, devAddr, 50, 1); !errors.Is(err, ErrTaskNotSettled) {
 		t.Fatalf("unsettled: %v", err)
 	}
-	if err := r.do(t0, r.sub, OpAttest, AttestPayload(r.settle(2), devAddr, common.Address{}, common.Address{}, 50)); !errors.Is(err, ErrEmissionAuth) {
+	if err := r.do(t0, r.sub, OpAttest, AttestPayload(r.settle(2), devAddr, common.Address{}, common.Address{}, 50, 1)); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("submitter attested: %v", err)
 	}
-	if err := r.attest(t0, r.settle(3), devAddr, 0); err == nil {
-		t.Fatal("zero-reward record issued")
+	for name, c := range map[string][2]uint64{"zero quality": {0, 1}, "quality>100": {101, 1}, "zero requests": {50, 0}} {
+		if err := r.attest(t0, r.settle(3), devAddr, uint8(c[0]), c[1]); err == nil {
+			t.Fatalf("%s registered", name)
+		}
 	}
-	if err := r.attest(t0, r.settle(4), devAddr, 101); err == nil {
-		t.Fatal("quality>100 issued")
+	if err := r.issue(t0, common.Hash{0xCC}); !errors.Is(err, ErrNotRegistered) {
+		t.Fatalf("issue unregistered: %v", err)
 	}
 }
 
 func TestBadSignatureAndNonceReplay(t *testing.T) {
 	r := newRig(t, netDev)
-	a := anchorFor(devAddr, 0, 0)
-	op := r.sign(r.sub, OpSubmitAnchor, AnchorPayload(netDev, &a))
+	r.allow(devAddr)
+	a := anchorFor(devAddr, nil)
+	op := r.sign(r.sub, OpSubmitAnchor, AnchorPayload(&a))
 	bad := append([]byte(nil), op...)
 	bad[len(bad)-1] ^= 1
 	if err := r.em.Apply(t0, bad); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("flipped sig: %v", err)
 	}
-	if err := r.em.Apply(t0, op); err != nil {
-		t.Fatal(err)
-	}
+	r.must(r.em.Apply(t0, op))
 	if err := r.em.Apply(t0, op); !errors.Is(err, ErrEmissionNonce) {
 		t.Fatalf("replayed op: %v", err)
 	}
-	// An op signed for another network class does not verify here.
+	// An op signed for another A-chain's network id does not verify here.
 	x := newRig(t, 2)
-	foreign := x.sign(x.sub, OpUpdateParams, EncodeParams(&poai.Params{}))
+	foreign := x.sign(x.sub, OpUpdateParams, (&poai.Params{}).Marshal())
 	if err := r.em.Apply(t0, foreign); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("cross-network op: %v", err)
 	}
 }
 
-func TestEraCapExhaustionAtBoundary(t *testing.T) {
+func TestEraCapGuardAndNextEraRegime(t *testing.T) {
 	r := newRig(t, netDev)
-	// Anchor takes all but one reward of era 0's cap.
+	r.anchor(devAddr)
+	a := r.settle(1)
+	r.must(r.attest(t0, a, devAddr, 100, 1))
+	// The era total (replay plus records) may never pass the era cap.
 	capk := poai.EraCap(0)
-	dp := poai.Default(t0)
-	g := poai.Gross(&dp.Rate, 100)
-	a := anchorFor(devAddr, 0, 0)
-	a.Cumulative.Sub(&capk, &g)
-	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(netDev, &a)); err != nil {
-		t.Fatal(err)
+	r.em.setEraCum(0, new(uint256.Int).Sub(&capk, uint256.NewInt(1)))
+	if err := r.issue(r.epochEnd(0, 0), a); !errors.Is(err, ErrEraCapExhausted) {
+		t.Fatalf("past the era cap: %v", err)
 	}
-	if err := r.attest(t0, r.settle(1), devAddr, 100); err != nil {
-		t.Fatalf("last unit of era 0: %v", err)
+	r.em.setEraCum(0, uint256.NewInt(0))
+	// Work registered in era 1 is charged to era 1 with a halved budget.
+	era1 := t0 + poai.Default(t0).EraSeconds
+	b := r.settle(2)
+	r.must(r.attest(era1+3, b, devAddr, 100, 1))
+	r.must(r.issue(r.em.eraInfo(1).epochEnd(0), b))
+	rb := r.record(b).Record
+	want := poai.EpochBudget(1, 48)
+	if rb.Era != 1 || rb.Epoch != 0 || !rb.EpochBudget.Eq(&want) {
+		t.Fatalf("era 1 record %+v", rb)
 	}
-	if e, _ := r.em.Era(); !e.Cumulative.Eq(&capk) {
-		t.Fatal("era 0 not exactly full")
-	}
-	if err := r.attest(t0, r.settle(2), devAddr, 1); !errors.Is(err, ErrEraCapExhausted) {
-		t.Fatalf("past the cap: %v", err)
-	}
-	// The next era opens with its own, halved, cap.
-	next := t0 + poai.Default(t0).EraSeconds
-	if err := r.attest(next, r.settle(2), devAddr, 100); err != nil {
-		t.Fatalf("era 1: %v", err)
-	}
-	if e, _ := r.em.Era(); e.Index != 1 || e.Cumulative.Uint64() != g.Uint64() || !e.Cap.Eq(new(uint256.Int).Rsh(poai.Pool, 2)) {
-		t.Fatalf("era 1 %+v", e)
+	if e, _ := r.em.Era(); e.Index != 1 || !e.Cap.Eq(new(uint256.Int).Rsh(poai.Pool, 2)) {
+		t.Fatalf("era %+v", e)
 	}
 }
 
-func TestAnchorDuplicateOverCapWrongNetwork(t *testing.T) {
+func TestEraSecondsAndEpochsAreForwardOnly(t *testing.T) {
 	r := newRig(t, netDev)
-	r.anchor(devAddr, 5)
-	a := anchorFor(devAddr, 6, 0)
-	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(netDev, &a)); !errors.Is(err, ErrAnchorExists) {
+	r.anchor(devAddr)
+	p := poai.Default(t0)
+	p.Epoch = 2
+	p.EraSeconds = 6 * 365 * 24 * 3600
+	p.EraEpochs = 96
+	if err := r.do(t0, r.sub, OpUpdateParams, p.Marshal()); !errors.Is(err, ErrEmissionAuth) {
+		t.Fatalf("submitter set params: %v", err)
+	}
+	r.must(r.do(t0, r.gov, OpUpdateParams, p.Marshal()))
+	if e, _ := r.em.Era(); e.Seconds != poai.Default(t0).EraSeconds || e.Epochs != 48 {
+		t.Fatalf("running era changed: %+v", e)
+	}
+	a := r.settle(1)
+	r.must(r.attest(t0+5, a, devAddr, 100, 1))
+	r.must(r.issue(r.epochEnd(0, 0), a))
+	if got := r.record(a).Record; got.EraEpochs != 48 || got.ParamsEpoch != 2 {
+		t.Fatalf("era 0 epoch count moved: %+v", got)
+	}
+	// Era 1 begins at the OLD boundary with the NEW length and epoch count.
+	era1 := t0 + poai.Default(t0).EraSeconds
+	b := r.settle(2)
+	r.must(r.attest(era1, b, devAddr, 100, 1))
+	if e, _ := r.em.Era(); e.Index != 1 || e.Start != era1 || e.Seconds != p.EraSeconds || e.Epochs != 96 {
+		t.Fatalf("era 1 %+v", e)
+	}
+	r.must(r.issue(r.em.eraInfo(1).epochEnd(0), b))
+	if got := r.record(b).Record; got.EraEpochs != 96 {
+		t.Fatalf("era 1 epochs %d", got.EraEpochs)
+	}
+	// Epoch boundaries come from the snapshot: epoch 95 is the last and ends the era.
+	if i := r.em.eraInfo(1); i.epochEnd(95) != i.start+i.seconds || i.epochOf(i.start+i.seconds-1) != 95 {
+		t.Fatal("epoch boundaries are not derived from the era snapshot")
+	}
+}
+
+func TestParamsGovernedMonotonicAndBounded(t *testing.T) {
+	r := newRig(t, netDev)
+	p := poai.Default(t0)
+	p.Epoch = 2
+	same := p
+	r.must(r.do(t0, r.gov, OpUpdateParams, p.Marshal()))
+	if err := r.do(t0, r.gov, OpUpdateParams, same.Marshal()); !errors.Is(err, ErrParamsEpoch) {
+		t.Fatalf("same epoch: %v", err)
+	}
+	for name, f := range map[string]func(*poai.Params){
+		"split":   func(q *poai.Params) { q.UserBps = 1 },
+		"genesis": func(q *poai.Params) { q.GenesisStart++ },
+		"ceiling": func(q *poai.Params) { q.Ceiling = *uint256.NewInt(1) },
+		"epochs":  func(q *poai.Params) { q.EraEpochs = 0 },
+	} {
+		q := p
+		q.Epoch = 3
+		f(&q)
+		if err := r.do(t0, r.gov, OpUpdateParams, q.Marshal()); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	// A claim keeps the params it registered under; a later threshold does not strand it.
+	r.anchor(devAddr)
+	a := r.settle(1)
+	r.must(r.attest(t0, a, devAddr, 50, 1))
+	q := p
+	q.Epoch = 3
+	q.QualityMin = 90
+	r.must(r.do(t0, r.gov, OpUpdateParams, q.Marshal()))
+	if err := r.attest(t0, r.settle(2), devAddr, 50, 1); !errors.Is(err, ErrNoPayout) {
+		t.Fatalf("below-threshold registered: %v", err)
+	}
+	r.must(r.issue(r.epochEnd(0, 0), a))
+	if r.record(a).Record.ParamsEpoch != 2 {
+		t.Fatal("record not computed under its registration params")
+	}
+}
+
+func replayAll(r *rig, chain uint64, p poai.Params, epochs int) *uint256.Int {
+	sum := new(uint256.Int)
+	budget := poai.EpochBudget(0, p.EraEpochs)
+	for i := 0; i < epochs; i++ {
+		r.must(r.do(r.epochEnd(0, uint32(i)), r.att, OpReplay, ReplayPayload(chain, uint32(i), uint32(big), big*100)))
+		pay := poai.Payout(&budget, &p.Ceiling, uint32(big), big*100, big*100)
+		sum.Add(sum, &pay)
+	}
+	return sum
+}
+
+func TestReplayInOrderThenAnchorMustEqualTheSum(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allow(devAddr)
+	sum := replayAll(r, devAddr, p, 3)
+	if n, got := r.em.Replay(devAddr); n != 3 || !got.Eq(sum) {
+		t.Fatalf("replay %d %v", n, got.Dec())
+	}
+	// each back-dated epoch is capped by its budget (ceiling x requests is larger here)
+	b := poai.EpochBudget(0, p.EraEpochs)
+	if sum.Cmp(new(uint256.Int).Mul(&b, uint256.NewInt(3))) != 0 {
+		t.Fatalf("replay not budget-bound: %v", sum.Dec())
+	}
+	if e, _ := r.em.Era(); !e.Cumulative.Eq(sum) {
+		t.Fatal("replay not charged to era 0")
+	}
+	short := new(uint256.Int).Sub(sum, uint256.NewInt(1))
+	bad := anchorFor(devAddr, short)
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&bad)); !errors.Is(err, ErrAnchorMismatch) {
+		t.Fatalf("anchor sum mismatch: %v", err)
+	}
+	good := anchorFor(devAddr, sum)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&good)))
+	if e, _ := r.em.Era(); !e.Cumulative.Eq(sum) {
+		t.Fatal("anchor re-added the replay to the era total")
+	}
+	// After the anchor, no back-dated attestation.
+	err := r.do(r.epochEnd(0, 3), r.att, OpReplay, ReplayPayload(devAddr, 3, uint32(big), big*100))
+	if !errors.Is(err, ErrReplayClosed) {
+		t.Fatalf("back-dated attest after anchor: %v", err)
+	}
+	// Supply invariant: genesis supply is the replay; the rest of era 0 is cap - replay.
+	capk := poai.EraCap(0)
+	rest := new(uint256.Int).Sub(&capk, sum)
+	if e, _ := r.em.Era(); new(uint256.Int).Add(&e.Cumulative, rest).Cmp(&capk) != 0 {
+		t.Fatal("supply invariant")
+	}
+}
+
+func TestReplayGapReorderRepeatAndFutureRefused(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allow(devAddr)
+	rep := func(ts uint64, e uint32) error {
+		return r.do(ts, r.att, OpReplay, ReplayPayload(devAddr, e, uint32(big), big*100))
+	}
+	if err := rep(r.epochEnd(0, 1), 1); !errors.Is(err, ErrReplayOrder) {
+		t.Fatalf("gap at start: %v", err)
+	}
+	r.must(rep(r.epochEnd(0, 0), 0))
+	if err := rep(r.epochEnd(0, 1), 0); !errors.Is(err, ErrReplayOrder) {
+		t.Fatalf("repeat: %v", err)
+	}
+	if err := rep(r.epochEnd(0, 2), 2); !errors.Is(err, ErrReplayOrder) {
+		t.Fatalf("gap: %v", err)
+	}
+	if err := rep(r.epochEnd(0, 1)-1, 1); !errors.Is(err, ErrReplayFuture) {
+		t.Fatalf("open epoch: %v", err)
+	}
+	r.must(rep(r.epochEnd(0, 1), 1))
+	if n, _ := r.em.Replay(devAddr); n != 2 {
+		t.Fatalf("cursor %d", n)
+	}
+	// Not for a chain this A-chain does not admit.
+	if err := r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(5, 0, 1, 100)); !errors.Is(err, ErrChainNotAllowed) {
+		t.Fatalf("unadmitted chain: %v", err)
+	}
+	// A submitter cannot attest work.
+	if err := r.do(r.epochEnd(0, 2), r.sub, OpReplay, ReplayPayload(devAddr, 2, 1, 100)); !errors.Is(err, ErrEmissionAuth) {
+		t.Fatalf("submitter replay: %v", err)
+	}
+}
+
+func TestReplayCeilingBindsWhenRequestsAreFew(t *testing.T) {
+	r := newRig(t, netDev)
+	r.allow(devAddr)
+	r.must(r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(devAddr, 0, 10, 1000)))
+	if _, s := r.em.Replay(devAddr); s.Uint64() != 10*10_000_000_000_000_000 {
+		t.Fatalf("ceiling x requests, got %v", s.Dec())
+	}
+}
+
+func TestAnchorRulesDuplicateNetworkAdmission(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	a := anchorFor(devAddr, nil)
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)); !errors.Is(err, ErrAnchorExists) {
 		t.Fatalf("duplicate: %v", err)
 	}
-	over := anchorFor(100, 0, 0)
-	c := poai.EraCap(0)
-	over.Cumulative.AddUint64(&c, 1)
-	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(netDev, &over)); err == nil {
-		t.Fatal("single anchor over cap accepted")
+	// The payload's network id is the sovereign chain's id: any other is refused.
+	r.allow(102)
+	w := anchorFor(102, nil)
+	pl := AnchorPayload(&w)
+	copy(pl, u32be(1))
+	if err := r.do(t0, r.sub, OpSubmitAnchor, pl); !errors.Is(err, ErrWrongNetwork) {
+		t.Fatalf("wrong network id: %v", err)
 	}
-	// Two anchors that each fit but together exceed the era.
-	half := anchorFor(101, 0, 0)
-	half.Cumulative.Rsh(&c, 0)
-	half.Cumulative.SetUint64(0)
-	half.Cumulative.Sub(&c, uint256.NewInt(4))
-	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(netDev, &half)); !errors.Is(err, ErrEraCapExhausted) {
-		t.Fatalf("aggregate over cap: %v", err)
+	// A chain this A-chain was not told to admit is refused.
+	n := anchorFor(103, nil)
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&n)); !errors.Is(err, ErrChainNotAllowed) {
+		t.Fatalf("unadmitted: %v", err)
 	}
-	wrong := anchorFor(102, 0, 0)
-	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(1, &wrong)); !errors.Is(err, ErrWrongNetwork) {
-		t.Fatalf("wrong network: %v", err)
+	// A genesis emission with no attested replay behind it is refused.
+	r.allow(104)
+	m := anchorFor(104, uint256.NewInt(5))
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&m)); !errors.Is(err, ErrAnchorMismatch) {
+		t.Fatalf("unbacked emission: %v", err)
 	}
 	if _, _, err := r.em.Anchor(102); !errors.Is(err, ErrAnchorUnknown) {
 		t.Fatal("rejected anchor stored")
@@ -244,192 +492,116 @@ func TestAnchorDuplicateOverCapWrongNetwork(t *testing.T) {
 }
 
 func TestMainnetSupersedeRefusedUnconditionally(t *testing.T) {
-	r := newRig(t, MainnetNetworkID)
-	r.anchor(96369, 10)
-	b := anchorFor(96369, 20, 0)
-	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(MainnetNetworkID, &b)); !errors.Is(err, ErrSupersedeMainnet) {
-		t.Fatalf("mainnet supersede: %v", err)
-	}
-	// Even an unsigned, garbage op names the refusal before anything else.
-	junk := (&Op{Kind: OpSupersedeAnchor}).Marshal()
-	if err := r.em.Apply(t0, junk); err == nil {
-		t.Fatal("junk accepted")
-	}
-	a, _, _ := r.em.Anchor(96369)
-	if a.Cumulative.Uint64() != 10 {
-		t.Fatal("mainnet anchor moved")
-	}
-}
-
-func TestDevnetSupersedeReaccountsAndVoids(t *testing.T) {
-	r := newRig(t, netDev)
-	r.anchor(devAddr, 100)
-	if err := r.attest(t0, r.settle(1), devAddr, 100); err != nil {
-		t.Fatal(err)
-	}
-	claim := claimOf(r, common.Hash{0xAA, 1})
-	e0, _ := r.em.Era()
-	dp := poai.Default(t0)
-	g := poai.Gross(&dp.Rate, 100)
-	if e0.Cumulative.Uint64() != 100+g.Uint64() {
-		t.Fatalf("pre %v", e0.Cumulative.Uint64())
-	}
-	// Submitter cannot supersede; the governor can.
-	n := anchorFor(devAddr, 40, 0)
-	if err := r.do(t0, r.sub, OpSupersedeAnchor, AnchorPayload(netDev, &n)); !errors.Is(err, ErrEmissionAuth) {
-		t.Fatalf("submitter supersede: %v", err)
-	}
-	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(netDev, &n)); err != nil {
-		t.Fatal(err)
-	}
-	e1, _ := r.em.Era()
-	if e1.Cumulative.Uint64() != 40+g.Uint64() {
-		t.Fatalf("re-accounted %v", e1.Cumulative.Uint64())
-	}
-	if _, gen, _ := r.em.Anchor(devAddr); gen != 2 {
-		t.Fatalf("generation %d", gen)
-	}
-	ir, _ := r.em.Record(claim)
-	if !ir.Void {
-		t.Fatal("old record not voided")
-	}
-	if _, err := r.em.RecordMessage(claim); !errors.Is(err, ErrRecordVoid) {
-		t.Fatal("void record still has a message")
-	}
-	// Its claim stays spent: a reset cannot re-mint the same work.
-	if err := r.attest(t0, r.settle(1), devAddr, 100); !errors.Is(err, ErrClaimSpent) {
-		t.Fatalf("voided claim re-attested: %v", err)
-	}
-	// Supersede an unknown chain; over-cap replacement refused and state unchanged.
-	u := anchorFor(5, 1, 0)
-	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(netDev, &u)); !errors.Is(err, ErrAnchorUnknown) {
-		t.Fatalf("unknown: %v", err)
-	}
-	c := poai.EraCap(0)
-	big := anchorFor(devAddr, 0, 0)
-	big.Cumulative.Set(&c)
-	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(netDev, &big)); !errors.Is(err, ErrEraCapExhausted) {
-		t.Fatalf("over-cap supersede: %v", err)
-	}
-	if e2, _ := r.em.Era(); !e2.Cumulative.Eq(&e1.Cumulative) {
-		t.Fatal("refused supersede moved totals")
-	}
-	// A message for the new anchor exists.
-	m, err := r.em.AnchorMessage(devAddr)
-	if err != nil || len(m.Payload) != AnchorAttestationSize {
-		t.Fatalf("anchor message %v", err)
-	}
-	at, _ := UnmarshalAnchorAttestation(m.Payload)
-	if at.ChainID != devAddr || at.Generation != 2 || at.SeqFloor != 2 {
-		t.Fatalf("attestation %+v", at)
-	}
-	// A record issued under the new generation clears the floor; the old one did not.
-	if err := r.attest(t0, r.settle(9), devAddr, 100); err != nil {
-		t.Fatal(err)
-	}
-	if nr, _ := r.em.Record(claimOf(r, common.Hash{0xAA, 9})); nr.Void || nr.Record.Seq < at.SeqFloor {
-		t.Fatal("record under the new generation is void")
-	}
-}
-
-func TestParamsGovernedMonotonicForwardOnly(t *testing.T) {
-	r := newRig(t, netDev)
-	r.anchor(devAddr, 0)
-	p := poai.Default(t0)
-	p.Epoch = 2
-	p.EraSeconds = 6 * 365 * 24 * 3600
-	p.Rate = *uint256.NewInt(20_000_000_000_000_000)
-	// Only the governor.
-	if err := r.do(t0, r.sub, OpUpdateParams, EncodeParams(&p)); !errors.Is(err, ErrEmissionAuth) {
-		t.Fatalf("submitter set params: %v", err)
-	}
-	if err := r.do(t0, r.gov, OpUpdateParams, EncodeParams(&p)); err != nil {
-		t.Fatal(err)
-	}
-	// Running era keeps its length; new rate applies to new records at once.
-	if e, _ := r.em.Era(); e.Seconds != poai.Default(t0).EraSeconds {
-		t.Fatalf("running era length changed: %d", e.Seconds)
-	}
-	if err := r.attest(t0, r.settle(1), devAddr, 100); err != nil {
-		t.Fatal(err)
-	}
-	ir, _ := r.em.Record(claimOf(r, common.Hash{0xAA, 1}))
-	if ir.Record.ParamsEpoch != 2 || ir.Record.Gross.Uint64() != 20_000_000_000_000_000 {
-		t.Fatalf("record %+v", ir.Record)
-	}
-	// Era 1 starts at the OLD boundary with the NEW length.
-	if err := r.attest(t0+poai.Default(t0).EraSeconds, r.settle(2), devAddr, 100); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := r.em.Era(); e.Index != 1 || e.Seconds != p.EraSeconds {
-		t.Fatalf("era 1 %+v", e)
-	}
-	// Epoch must increase; bounds and genesis anchor are enforced.
-	same := p
-	if err := r.do(t0, r.gov, OpUpdateParams, EncodeParams(&same)); !errors.Is(err, ErrParamsEpoch) {
-		t.Fatalf("same epoch: %v", err)
-	}
-	for name, f := range map[string]func(*poai.Params){
-		"burn":    func(q *poai.Params) { q.BurnBps = 9000 },
-		"split":   func(q *poai.Params) { q.UserBps = 1 },
-		"genesis": func(q *poai.Params) { q.GenesisStart++ },
-		"rate":    func(q *poai.Params) { q.Rate = *uint256.NewInt(1) },
-	} {
-		q := p
-		q.Epoch = 3
-		f(&q)
-		if err := r.do(t0, r.gov, OpUpdateParams, EncodeParams(&q)); err == nil {
-			t.Fatalf("%s accepted", name)
+	for _, net := range []uint32{MainnetNetworkID, 36963, 200200} {
+		r := newRig(t, net)
+		r.anchor(96369)
+		b := anchorFor(96369, nil)
+		if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&b)); !errors.Is(err, ErrSupersedeMainnet) {
+			t.Fatalf("net %d: %v", net, err)
+		}
+		junk := (&Op{Kind: OpSupersedeAnchor}).Marshal()
+		if err := r.em.Apply(t0, junk); !errors.Is(err, ErrSupersedeMainnet) {
+			t.Fatalf("net %d junk: %v", net, err)
 		}
 	}
-	// Quality threshold is enforced from the new epoch.
-	q := p
-	q.Epoch = 3
-	q.QualityMin = 90
-	if err := r.do(t0, r.gov, OpUpdateParams, EncodeParams(&q)); err != nil {
-		t.Fatal(err)
+	for _, net := range []uint32{2, 3, 1337, 36962, 36964} {
+		if IsMainnetNetwork(net) {
+			t.Fatalf("%d treated as mainnet", net)
+		}
 	}
-	if err := r.attest(t0+poai.Default(t0).EraSeconds, r.settle(3), devAddr, 50); err == nil {
-		t.Fatal("below-threshold quality attested")
+}
+
+func TestDevnetSupersedeVoidsOldRecordsAndPendingClaims(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	a, b := r.settle(1), r.settle(2)
+	r.must(r.attest(t0+1, a, devAddr, 100, 1))
+	r.must(r.attest(t0+2, b, devAddr, 100, 1))
+	r.must(r.issue(r.epochEnd(0, 0), a)) // issued under generation 1
+	n := anchorFor(devAddr, nil)
+	n.GenesisHash = [32]byte{9}
+	if err := r.do(t0, r.sub, OpSupersedeAnchor, AnchorPayload(&n)); !errors.Is(err, ErrEmissionAuth) {
+		t.Fatalf("submitter supersede: %v", err)
+	}
+	r.must(r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&n)))
+	at, _ := r.em.Attestation(devAddr)
+	if at.Generation != 2 || at.SeqFloor != 2 {
+		t.Fatalf("attestation %+v", at)
+	}
+	if !r.record(a).Void {
+		t.Fatal("old record not voided")
+	}
+	if _, err := r.em.RecordMessage(r.em.ClaimOf(a)); !errors.Is(err, ErrRecordVoid) {
+		t.Fatal("void record still has a message")
+	}
+	if err := r.issue(r.epochEnd(0, 0), b); !errors.Is(err, ErrRecordVoid) {
+		t.Fatalf("claim of the old generation issued: %v", err)
+	}
+	// A claim of the old generation stays spent: a reset cannot re-mint the work.
+	if err := r.attest(r.epochEnd(0, 0)+1, a, devAddr, 100, 1); !errors.Is(err, ErrClaimSpent) {
+		t.Fatalf("voided claim re-registered: %v", err)
+	}
+	// Work registered under the new generation clears the floor.
+	c := r.settle(3)
+	r.must(r.attest(r.epochEnd(0, 0)+2, c, devAddr, 100, 1))
+	r.must(r.issue(r.epochEnd(0, 1), c))
+	if rc := r.record(c); rc.Void || rc.Record.Seq < at.SeqFloor {
+		t.Fatal("record under the new generation is void")
+	}
+	// A superseding anchor cannot change the genesis supply it already fixed.
+	bad := anchorFor(devAddr, uint256.NewInt(1))
+	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&bad)); !errors.Is(err, ErrAnchorMismatch) {
+		t.Fatalf("supersede changing supply: %v", err)
+	}
+	u := anchorFor(5, nil)
+	r.allow(5)
+	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&u)); !errors.Is(err, ErrAnchorUnknown) {
+		t.Fatalf("supersede unknown: %v", err)
+	}
+	m, err := r.em.AnchorMessage(devAddr)
+	if err != nil || len(m.Payload) != poai.AnchorAttestationSize {
+		t.Fatalf("anchor message %v", err)
 	}
 }
 
 func TestRestartPersistence(t *testing.T) {
-	r := newRig(t, netDev)
-	r.anchor(devAddr, 7)
-	if err := r.attest(t0, r.settle(1), devAddr, 60); err != nil {
-		t.Fatal(err)
-	}
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allow(devAddr)
+	sum := replayAll(r, devAddr, p, 2)
+	a := anchorFor(devAddr, sum)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+	task := r.settle(1)
+	r.must(r.attest(r.epochEnd(0, 2)+1, task, devAddr, 60, 3))
 	root := r.em.Root()
-	// A fresh handle over the same state — a restarted VM — sees everything.
+	// A fresh handle over the same state — a restarted VM — sees everything,
+	// including the registered-but-unissued claim, which then issues.
 	em2 := NewEmission(r.st, netDev, ids.ID{9})
-	a, gen, err := em2.Anchor(devAddr)
-	if err != nil || gen != 1 || a.Cumulative.Uint64() != 7 || em2.Root() != root {
+	if _, gen, err := em2.Anchor(devAddr); err != nil || gen != 1 || em2.Root() != root {
 		t.Fatalf("restart lost anchor/root: %v", err)
 	}
-	if _, err := em2.Record(claimOf(r, common.Hash{0xAA, 1})); err != nil {
-		t.Fatal(err)
+	if n, s := em2.Replay(devAddr); n != 2 || !s.Eq(sum) {
+		t.Fatal("restart lost replay progress")
 	}
-	if err := em2.Init(r.gov.id, poai.Default(t0)); !errors.Is(err, ErrEmissionInit) {
-		t.Fatal("re-init allowed")
-	}
-	m, err := em2.RecordMessage(claimOf(r, common.Hash{0xAA, 1}))
+	r.em = em2
+	r.must(r.issue(r.epochEnd(0, 3), task))
+	m, err := em2.RecordMessage(em2.ClaimOf(task))
 	if err != nil || len(m.Payload) != poai.RecordSize {
 		t.Fatalf("message %v", err)
+	}
+	if err := em2.Init(r.gov.id, p); !errors.Is(err, ErrEmissionInit) {
+		t.Fatal("re-init allowed")
 	}
 }
 
 func TestApplyIsAtomic(t *testing.T) {
 	r := newRig(t, netDev)
-	r.anchor(devAddr, 0)
-	before := len(r.st.m)
-	root := r.em.Root()
-	// Passes authentication and most checks, fails at the era cap: nothing may stick.
-	a := anchorFor(55, 0, 0)
-	c := poai.EraCap(0)
-	a.Cumulative.AddUint64(&c, 1)
-	_ = r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(netDev, &a))
-	if len(r.st.m) != before || r.em.Root() != root {
+	r.anchor(devAddr)
+	root, n := r.em.Root(), len(r.st.m)
+	// Passes authentication, fails in the body: nothing may stick.
+	_ = r.do(t0, r.att, OpReplay, ReplayPayload(devAddr, 5, 1, 100))
+	_ = r.do(t0, r.att, OpIssue, IssuePayload([32]byte{1}))
+	if len(r.st.m) != n || r.em.Root() != root {
 		t.Fatal("failed op left state behind")
 	}
 }
@@ -470,8 +642,8 @@ func FuzzApply(f *testing.F) {
 
 func TestBlockWireCarriesEmissionOps(t *testing.T) {
 	r := newRig(t, netDev)
-	a := anchorFor(devAddr, 1, 0)
-	op := r.sign(r.sub, OpSubmitAnchor, AnchorPayload(netDev, &a))
+	a := anchorFor(devAddr, nil)
+	op := r.sign(r.sub, OpSubmitAnchor, AnchorPayload(&a))
 	blk := &Block{Height_: 7, EmissionOps: [][]byte{op, op[:10]}}
 	wire, err := blk.Marshal()
 	if err != nil {
@@ -498,5 +670,41 @@ func TestEmissionRootFoldsIntoReceiptRoot(t *testing.T) {
 	}
 	if foldEmissionRoot(NewMemState(), rr) != rr {
 		t.Fatal("an unused ledger must leave the receipt root untouched")
+	}
+}
+
+// The reference model in poai accounts anchors plus records against the era
+// cap. The ledger must agree with it record for record: one accounting, two
+// implementations that cannot drift.
+func TestAgreesWithReferenceLedger(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allow(devAddr)
+	sum := replayAll(r, devAddr, p, 2)
+	a := anchorFor(devAddr, sum)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+	model := poai.NewLedger()
+	if err := model.Seed(&a); err != nil {
+		t.Fatal(err)
+	}
+	var tasks []common.Hash
+	for i := byte(1); i <= 5; i++ {
+		task := r.settle(i)
+		tasks = append(tasks, task)
+		r.must(r.attest(r.epochEnd(0, 1)+uint64(i), task, devAddr, 100-10*i, big/uint64(i)))
+	}
+	for _, task := range tasks {
+		r.must(r.issue(r.epochEnd(0, 2), task))
+		rec := r.record(task).Record
+		if err := model.Admit(&rec, &p); err != nil {
+			t.Fatalf("reference ledger refuses a record the A-chain issued: %v", err)
+		}
+	}
+	if e, _ := r.em.Era(); !e.Cumulative.Eq(&[]uint256.Int{model.Total(0)}[0]) {
+		t.Fatalf("era total %v vs model", e.Cumulative.Dec())
+	}
+	c := model.Cumulative(0, 2)
+	if got := r.record(tasks[4]).Record.CumulativeAfter; !got.Eq(&c) {
+		t.Fatal("epoch cumulative disagrees with the model")
 	}
 }

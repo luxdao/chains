@@ -8,19 +8,33 @@ package aivm
 // poai.Record this ledger issued, so the sum of all mints on all chains is
 // bounded by the cap here and nowhere else.
 //
-// It is a state machine over QuorumState (the engine's slot store), so its
-// state commits with the block that changed it, restarts with the VM, and is
-// replayed identically by every validator. It holds no clock, no key and no
+// Emission is epoch-budgeted (HIP-0001): an era's cap is split into EraEpochs
+// equal budgets, and each epoch's budget is shared pro-rata by verified work.
+// A claim is REGISTERED while its epoch is open (OpAttest adds its Work to the
+// epoch) and ISSUED as a Record only after the epoch closes (OpIssue), when the
+// epoch's total work is final. Budget not paid out is not minted and not
+// carried. There is no emission burn; protocol fees burn.
+//
+// Supply: AI is 100% fair-mined, 1T total, no premine. The historic replay is
+// mined work, attested epoch by epoch before a chain's anchor exists (OpReplay)
+// and charged to era 0; the anchor's Cumulative must equal that sum. So total
+// supply at genesis is the replay and everything emitted afterwards is at most
+// Pool minus the replay.
+//
+// The ledger is a state machine over QuorumState (the engine's slot store), so
+// its state commits with the block that changed it, restarts with the VM, and
+// is replayed identically by every validator. It holds no clock, no key and no
 // I/O: time arrives as a block timestamp and authority arrives as an ML-DSA-65
 // signature over the operation.
 //
 // Invariants (all enforced before any write; Apply is atomic):
-//   - a ClaimID is attested at most once, for exactly one destination chain;
-//   - era cumulative never exceeds poai.EraCap(era);
+//   - a ClaimID is registered at most once, for exactly one destination chain;
+//   - epoch cumulative never exceeds the epoch budget, and the era total
+//     (replay plus records) never exceeds poai.EraCap(era);
 //   - Seq is gapless;
-//   - one anchor per chain id; a mainnet anchor is never replaced;
-//   - era length is snapshotted when an era starts, so a vote moves only
-//     eras that have not begun.
+//   - one anchor per chain id, and its Cumulative equals the chain's replay sum;
+//   - EraSeconds and EraEpochs are snapshotted when an era starts, so a vote
+//     moves only eras that have not begun.
 
 import (
 	"encoding/binary"
@@ -35,8 +49,20 @@ import (
 	"github.com/luxfi/warp"
 )
 
-// MainnetNetworkID is the Lux primary network. Its anchors are immutable.
+// MainnetNetworkID is the Lux primary network.
 const MainnetNetworkID uint32 = 1
+
+// mainnetNetworks are the canonical mainnet network ids (a sovereign chain's
+// network id is its chain id). An A-chain whose own network id is in this set
+// never supersedes an anchor: mainnet anchors underlie the supply cap.
+var mainnetNetworks = map[uint32]bool{
+	MainnetNetworkID: true, // Lux primary
+	36963:            true, // Hanzo
+	200200:           true, // Zoo
+}
+
+// IsMainnetNetwork reports whether id is a canonical mainnet network id.
+func IsMainnetNetwork(id uint32) bool { return mainnetNetworks[id] }
 
 var (
 	ErrEmissionUninit    = errors.New("poai: ledger not initialised")
@@ -44,12 +70,20 @@ var (
 	ErrEmissionAuth      = errors.New("poai: operation not authorised")
 	ErrEmissionNonce     = errors.New("poai: stale or future nonce")
 	ErrEmissionOp        = errors.New("poai: malformed operation")
-	ErrClaimSpent        = errors.New("poai: claim already attested")
+	ErrClaimSpent        = errors.New("poai: claim already registered")
 	ErrEraCapExhausted   = errors.New("poai: era cap exhausted")
+	ErrEpochOpen         = errors.New("poai: epoch has not closed")
+	ErrNotRegistered     = errors.New("poai: claim is not registered")
+	ErrNoPayout          = errors.New("poai: claim earns nothing this epoch")
+	ErrReplayOrder       = errors.New("poai: replay epochs are strictly sequential, once each")
+	ErrReplayClosed      = errors.New("poai: chain is anchored; no back-dated attestation")
+	ErrReplayFuture      = errors.New("poai: replay epoch has not closed")
+	ErrAnchorMismatch    = errors.New("poai: anchor cumulative differs from the attested replay")
 	ErrNoAnchor          = errors.New("poai: destination chain has no anchor")
 	ErrAnchorExists      = errors.New("poai: chain already anchored")
 	ErrAnchorUnknown     = errors.New("poai: chain has no anchor")
-	ErrWrongNetwork      = errors.New("poai: anchor is for another network")
+	ErrWrongNetwork      = errors.New("poai: anchor network id is not its chain id")
+	ErrChainNotAllowed   = errors.New("poai: chain is not admitted to this A-chain")
 	ErrSupersedeMainnet  = errors.New("poai: mainnet anchors are immutable")
 	ErrParamsEpoch       = errors.New("poai: params epoch must increase")
 	ErrTaskNotSettled    = errors.New("poai: task is not settled")
@@ -65,30 +99,36 @@ const (
 	OpSupersedeAnchor uint8 = 2
 	OpUpdateParams    uint8 = 3
 	OpSetRole         uint8 = 4
-	OpAttest          uint8 = 5
+	OpAttest          uint8 = 5 // register a settled task's work in its open epoch
+	OpAllowChain      uint8 = 6 // governor: admit a chain id to this A-chain's ledger
+	OpIssue           uint8 = 7 // issue the Record of a registered claim once its epoch closed
+	OpReplay          uint8 = 8 // back-dated epoch of historic work, before the chain's anchor
 )
 
 // Roles an authority key may hold. The governor is singular and set at Init;
 // it grants the others.
 const (
 	RoleSubmitter uint8 = 1 // may submit anchors
-	RoleAttester  uint8 = 2 // may attest settled work (supplies quality and destination)
+	RoleAttester  uint8 = 2 // may attest work and issue records (supplies quality and destination)
 )
 
-const (
-	opDomain = "lux/poai/op/v1"
-)
+const opDomain = "lux/poai/op/v1"
 
 var (
 	nsEmitMeta   = []byte("av/poai.meta")
-	nsEmitParam  = []byte("av/poai.param")
+	nsEmitParam  = []byte("av/poai.param")   // params blob by epoch
+	nsEmitEra    = []byte("av/poai.era")     // per-era (start, seconds, epochs) snapshot
+	nsEmitEpoch  = []byte("av/poai.epoch")   // per-(era,epoch) work total and cumulative
+	nsEmitPend   = []byte("av/poai.pending") // registered claim blob
+	nsEmitReplay = []byte("av/poai.replay")  // per-chain replay cursor and sum
 	nsEmitEraCum = []byte("av/poai.era.cum")
-	nsEmitClaim  = []byte("av/poai.claim")
+	nsEmitClaim  = []byte("av/poai.claim") // issued: claim -> seq
 	nsEmitRec    = []byte("av/poai.rec")
 	nsEmitFloor  = []byte("av/poai.floor")
 	nsEmitAnchor = []byte("av/poai.anchor")
 	nsEmitGen    = []byte("av/poai.gen")
 	nsEmitRole   = []byte("av/poai.role")
+	nsEmitAllow  = []byte("av/poai.allow")
 	nsEmitNonce  = []byte("av/poai.nonce")
 )
 
@@ -99,8 +139,7 @@ const (
 	mRoot
 	mSeq
 	mEra
-	mEraStart
-	mEraSeconds
+	mParamsEpoch
 )
 
 // Emission is a handle on the ledger. It carries no state of its own.
@@ -110,8 +149,8 @@ type Emission struct {
 	chainID ids.ID // this A-chain, the source of its warp messages
 }
 
-// NewEmission binds the ledger to a state view, the network class of this
-// A-chain and its chain id.
+// NewEmission binds the ledger to a state view, the network id of this A-chain
+// and its chain id.
 func NewEmission(st QuorumState, networkID uint32, chainID ids.ID) *Emission {
 	return &Emission{st: st, netID: networkID, chainID: chainID}
 }
@@ -147,39 +186,71 @@ func getBlob(st QuorumState, ns []byte, key common.Hash) []byte {
 	}
 	out := make([]byte, 0, n+32)
 	for i := 0; len(out) < n; i++ {
-		w := st.GetState(slotHashIdx(ns, key, uint32(i+1)))
-		out = append(out, w.Bytes()...)
+		out = append(out, st.GetState(slotHashIdx(ns, key, uint32(i+1))).Bytes()...)
 	}
 	return out[:n]
 }
 
+func (e *Emission) paramsAt(epoch uint64) (poai.Params, error) {
+	b := getBlob(e.st, nsEmitParam, u64h(epoch))
+	if b == nil {
+		return poai.Params{}, ErrEmissionCorrupt
+	}
+	return poai.UnmarshalParams(b)
+}
+
 func (e *Emission) params() poai.Params {
-	var p poai.Params
-	rd := func(i uint32) common.Hash { return e.st.GetState(slotNSIdx(nsEmitParam, i)) }
-	u := func(i uint32) uint64 { return new(uint256.Int).SetBytes(rd(i).Bytes()).Uint64() }
-	p.Epoch = u(0)
-	p.Rate.SetBytes(rd(1).Bytes())
-	p.QualityMin = uint8(u(2))
-	p.UserBps = uint16(u(3))
-	p.ProviderBps = uint16(u(4))
-	p.BurnBps = uint16(u(5))
-	p.EraSeconds = u(6)
-	p.ClaimTTL = u(7)
-	p.GenesisStart = u(8)
+	p, _ := e.paramsAt(e.meta64(mParamsEpoch))
 	return p
 }
 
-func (e *Emission) setParams(p *poai.Params) {
-	w := func(i uint32, v common.Hash) { e.st.SetState(slotNSIdx(nsEmitParam, i), v) }
-	w(0, u64h(p.Epoch))
-	w(1, h32(&p.Rate))
-	w(2, u64h(uint64(p.QualityMin)))
-	w(3, u64h(uint64(p.UserBps)))
-	w(4, u64h(uint64(p.ProviderBps)))
-	w(5, u64h(uint64(p.BurnBps)))
-	w(6, u64h(p.EraSeconds))
-	w(7, u64h(p.ClaimTTL))
-	w(8, u64h(p.GenesisStart))
+func (e *Emission) putParams(p *poai.Params) {
+	putBlob(e.st, nsEmitParam, u64h(p.Epoch), p.Marshal())
+	e.setMeta64(mParamsEpoch, p.Epoch)
+}
+
+// eraInfo is an era's snapshot, fixed when the era began.
+type eraInfo struct{ start, seconds, epochs uint64 }
+
+func (e *Emission) eraInfo(k uint32) eraInfo {
+	r := func(i uint32) uint64 {
+		return new(uint256.Int).SetBytes(e.st.GetState(slotHashIdx(nsEmitEra, u64h(uint64(k)), i)).Bytes()).Uint64()
+	}
+	return eraInfo{r(0), r(1), r(2)}
+}
+
+func (e *Emission) setEraInfo(k uint32, i eraInfo) {
+	w := func(n uint32, v uint64) { e.st.SetState(slotHashIdx(nsEmitEra, u64h(uint64(k)), n), u64h(v)) }
+	w(0, i.start)
+	w(1, i.seconds)
+	w(2, i.epochs)
+}
+
+// epochOf is the epoch of era k that contains ts, clamped to the last.
+func (i eraInfo) epochOf(ts uint64) uint32 {
+	idx := (ts - i.start) * i.epochs / i.seconds
+	return uint32(min(idx, i.epochs-1))
+}
+
+// epochEnd is the first second after epoch idx.
+func (i eraInfo) epochEnd(idx uint32) uint64 {
+	if uint64(idx)+1 >= i.epochs {
+		return i.start + i.seconds
+	}
+	return i.start + (uint64(idx)+1)*i.seconds/i.epochs
+}
+
+func epochKey(k, i uint32) common.Hash { return u64h(uint64(k)<<32 | uint64(i)) }
+
+func (e *Emission) epochWork(k, i uint32) uint64 {
+	return readUint64(e.st, slotHashIdx(nsEmitEpoch, epochKey(k, i), 0))
+}
+func (e *Emission) epochCum(k, i uint32) *uint256.Int {
+	return readUint(e.st, slotHashIdx(nsEmitEpoch, epochKey(k, i), 1))
+}
+func (e *Emission) setEpoch(k, i uint32, work uint64, cum *uint256.Int) {
+	e.st.SetState(slotHashIdx(nsEmitEpoch, epochKey(k, i), 0), u64h(work))
+	e.st.SetState(slotHashIdx(nsEmitEpoch, epochKey(k, i), 1), h32(cum))
 }
 
 func (e *Emission) eraCum(k uint32) *uint256.Int {
@@ -203,10 +274,16 @@ func (e *Emission) generation(chain uint64) uint64 {
 	return readUint64(e.st, slotHash(nsEmitGen, u64h(chain)))
 }
 
+// replay returns a chain's next replay epoch and the sum paid so far.
+func (e *Emission) replay(chain uint64) (next uint32, sum *uint256.Int) {
+	return uint32(readUint64(e.st, slotHashIdx(nsEmitReplay, u64h(chain), 0))), readUint(e.st, slotHashIdx(nsEmitReplay, u64h(chain), 1))
+}
+
 // ---- initialisation and reads ----------------------------------------------
 
 // Init seeds the ledger once, at genesis. governor is the KeyID of the
-// authority that the DAO's governance bridge acts through.
+// authority that the DAO's governance bridge acts through. p.GenesisStart is
+// the start of era 0.
 func (e *Emission) Init(governor common.Hash, p poai.Params) error {
 	if isSet(e.meta(mInit)) {
 		return ErrEmissionInit
@@ -219,10 +296,9 @@ func (e *Emission) Init(governor common.Hash, p poai.Params) error {
 	}
 	e.setMeta(mInit, oneHash())
 	e.setMeta(mGovernor, governor)
-	e.setParams(&p)
+	e.putParams(&p)
 	e.setMeta64(mEra, 0)
-	e.setMeta64(mEraStart, p.GenesisStart)
-	e.setMeta64(mEraSeconds, p.EraSeconds)
+	e.setEraInfo(0, eraInfo{p.GenesisStart, p.EraSeconds, uint64(p.EraEpochs)})
 	return nil
 }
 
@@ -246,7 +322,8 @@ type EraState struct {
 	Index      uint32      `json:"index"`
 	Start      uint64      `json:"start"`
 	Seconds    uint64      `json:"seconds"`
-	Cumulative uint256.Int `json:"-"`
+	Epochs     uint64      `json:"epochs"`
+	Cumulative uint256.Int `json:"-"` // replay plus issued records
 	Cap        uint256.Int `json:"-"`
 	Seq        uint64      `json:"seq"`
 }
@@ -257,30 +334,29 @@ func (e *Emission) Era() (EraState, error) {
 		return EraState{}, err
 	}
 	k := uint32(e.meta64(mEra))
-	return EraState{Index: k, Start: e.meta64(mEraStart), Seconds: e.meta64(mEraSeconds),
+	i := e.eraInfo(k)
+	return EraState{Index: k, Start: i.start, Seconds: i.seconds, Epochs: i.epochs,
 		Cumulative: *e.eraCum(k), Cap: poai.EraCap(k), Seq: e.meta64(mSeq)}, nil
 }
 
-// advance moves the era forward to ts. The length of each new era is the
-// parameter in force when that era begins, so a vote never reaches back.
+// advance moves the era forward to ts. Each new era snapshots the EraSeconds
+// and EraEpochs in force when it begins, so a vote never reaches back.
 func (e *Emission) advance(ts uint64) (uint32, error) {
 	k := uint32(e.meta64(mEra))
-	start, sec := e.meta64(mEraStart), e.meta64(mEraSeconds)
-	if ts < start {
+	cur := e.eraInfo(k)
+	if ts < cur.start {
 		return 0, ErrEmissionTime
 	}
-	cur := e.params()
-	for ts >= start+sec {
+	p := e.params()
+	for ts >= cur.start+cur.seconds {
 		if k >= 255 {
 			return 0, ErrEraCapExhausted
 		}
-		start += sec
-		sec = cur.EraSeconds
+		cur = eraInfo{cur.start + cur.seconds, p.EraSeconds, uint64(p.EraEpochs)}
 		k++
+		e.setEraInfo(k, cur)
 	}
 	e.setMeta64(mEra, uint64(k))
-	e.setMeta64(mEraStart, start)
-	e.setMeta64(mEraSeconds, sec)
 	return k, nil
 }
 
@@ -295,6 +371,12 @@ func (e *Emission) Anchor(chain uint64) (poai.Anchor, uint64, error) {
 	}
 	a, err := poai.UnmarshalAnchor(raw)
 	return a, e.generation(chain), err
+}
+
+// Replay reports a chain's replay progress: epochs attested and the sum paid.
+func (e *Emission) Replay(chain uint64) (epochs uint32, sum uint256.Int) {
+	n, s := e.replay(chain)
+	return n, *s
 }
 
 // IssuedRecord is a record with its standing.
@@ -330,11 +412,13 @@ type Op struct {
 	Sig     []byte
 }
 
+// opDigest binds an op to the network id of the A-chain it is for. That is the
+// A-chain's own id, not the id of the sovereign chain an anchor describes.
 func opDigest(netID uint32, kind uint8, nonce uint64, payload []byte) []byte {
 	return crypto.Keccak256([]byte(opDomain), u32be(netID), []byte{kind}, u64be(nonce), payload)
 }
 
-// Sign builds a signed Op for a network class.
+// SignOp builds a signed Op for the A-chain with the given network id.
 func SignOp(sk *mldsa65.PrivateKey, pub []byte, netID uint32, kind uint8, nonce uint64, payload []byte) ([]byte, error) {
 	sig, err := mldsa65.Sign(sk, opDigest(netID, kind, nonce, payload), nil, false)
 	if err != nil {
@@ -435,7 +519,7 @@ func (e *Emission) Apply(ts uint64, raw []byte) error {
 
 func (e *Emission) apply(ts uint64, o *Op) error {
 	// Mainnet immutability is decided before anything about the caller is read.
-	if o.Kind == OpSupersedeAnchor && e.netID == MainnetNetworkID {
+	if o.Kind == OpSupersedeAnchor && IsMainnetNetwork(e.netID) {
 		return ErrSupersedeMainnet
 	}
 	id, err := e.authenticate(o)
@@ -448,12 +532,12 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 		if !governor && !e.role(RoleSubmitter, id) {
 			return ErrEmissionAuth
 		}
-		err = e.submitAnchor(ts, o.Payload, false)
+		err = e.submitAnchor(o.Payload, false)
 	case OpSupersedeAnchor:
 		if !governor {
 			return ErrEmissionAuth
 		}
-		err = e.submitAnchor(ts, o.Payload, true)
+		err = e.submitAnchor(o.Payload, true)
 	case OpUpdateParams:
 		if !governor {
 			return ErrEmissionAuth
@@ -464,11 +548,23 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 			return ErrEmissionAuth
 		}
 		err = e.setRole(o.Payload)
-	case OpAttest:
+	case OpAllowChain:
+		if !governor {
+			return ErrEmissionAuth
+		}
+		err = e.allowChain(o.Payload)
+	case OpAttest, OpIssue, OpReplay:
 		if !e.role(RoleAttester, id) {
 			return ErrEmissionAuth
 		}
-		err = e.attest(ts, o.Payload)
+		switch o.Kind {
+		case OpAttest:
+			err = e.attest(ts, o.Payload)
+		case OpIssue:
+			err = e.issue(ts, o.Payload)
+		default:
+			err = e.replayEpoch(ts, o.Payload)
+		}
 	default:
 		return ErrEmissionOp
 	}
@@ -478,6 +574,30 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 	e.st.SetState(slotHash(nsEmitNonce, id), u64h(o.Nonce+1))
 	e.setMeta(mRoot, common.BytesToHash(crypto.Keccak256(e.meta(mRoot).Bytes(), opDigest(e.netID, o.Kind, o.Nonce, o.Payload))))
 	return nil
+}
+
+// allowChain admits (or withdraws) a chain id. The A-chain of each network
+// admits only its own chains, so an anchor is accepted only on the ledger of
+// the network it belongs to. Payload: chainId(8) | on(1).
+func (e *Emission) allowChain(p []byte) error {
+	if len(p) != 9 || p[8] > 1 {
+		return ErrEmissionOp
+	}
+	v := common.Hash{}
+	if p[8] == 1 {
+		v = oneHash()
+	}
+	e.st.SetState(slotHash(nsEmitAllow, u64h(binary.BigEndian.Uint64(p))), v)
+	return nil
+}
+
+// AllowChainPayload is the OpAllowChain payload.
+func AllowChainPayload(chain uint64, on bool) []byte {
+	b := binary.BigEndian.AppendUint64(nil, chain)
+	if on {
+		return append(b, 1)
+	}
+	return append(b, 0)
 }
 
 func (e *Emission) setRole(p []byte) error {
@@ -492,45 +612,13 @@ func (e *Emission) setRole(p []byte) error {
 	return nil
 }
 
-// Params payload: epoch(8) rate(32) qmin(1) user(2) prov(2) burn(2) era(8) ttl(8) genesis(8).
-const paramsPayloadSize = 8 + 32 + 1 + 2 + 2 + 2 + 8 + 8 + 8
-
-// EncodeParams is the OpUpdateParams payload.
-func EncodeParams(p *poai.Params) []byte {
-	b := binary.BigEndian.AppendUint64(nil, p.Epoch)
-	r := p.Rate.Bytes32()
-	b = append(b, r[:]...)
-	b = append(b, p.QualityMin)
-	b = binary.BigEndian.AppendUint16(b, p.UserBps)
-	b = binary.BigEndian.AppendUint16(b, p.ProviderBps)
-	b = binary.BigEndian.AppendUint16(b, p.BurnBps)
-	b = binary.BigEndian.AppendUint64(b, p.EraSeconds)
-	b = binary.BigEndian.AppendUint64(b, p.ClaimTTL)
-	return binary.BigEndian.AppendUint64(b, p.GenesisStart)
-}
-
-func decodeParams(b []byte) (p poai.Params, err error) {
-	if len(b) != paramsPayloadSize {
-		return p, ErrEmissionOp
-	}
-	p.Epoch = binary.BigEndian.Uint64(b)
-	p.Rate.SetBytes(b[8:40])
-	p.QualityMin = b[40]
-	p.UserBps = binary.BigEndian.Uint16(b[41:])
-	p.ProviderBps = binary.BigEndian.Uint16(b[43:])
-	p.BurnBps = binary.BigEndian.Uint16(b[45:])
-	p.EraSeconds = binary.BigEndian.Uint64(b[47:])
-	p.ClaimTTL = binary.BigEndian.Uint64(b[55:])
-	p.GenesisStart = binary.BigEndian.Uint64(b[63:])
-	return p, nil
-}
-
-// updateParams installs a new parameter set. The epoch strictly increases and
-// the era-0 anchor of the schedule never moves. A new EraSeconds is only
-// picked up at the next era boundary (advance snapshots it then); everything
-// else governs records issued from this block on.
+// updateParams installs a new parameter set (OpUpdateParams carries
+// poai.Params.Marshal). The epoch strictly increases and era 0's start never
+// moves. A new EraSeconds or EraEpochs is picked up at the next era boundary
+// (advance snapshots it then); everything else governs claims registered from
+// this block on.
 func (e *Emission) updateParams(b []byte) error {
-	p, err := decodeParams(b)
+	p, err := poai.UnmarshalParams(b)
 	if err != nil {
 		return err
 	}
@@ -544,36 +632,46 @@ func (e *Emission) updateParams(b []byte) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	e.setParams(&p)
+	e.putParams(&p)
 	return nil
 }
 
 // ---- anchors ---------------------------------------------------------------
 
-// AnchorPayload is the submit/supersede payload: netID(4) | anchor(237).
-func AnchorPayload(netID uint32, a *poai.Anchor) []byte {
-	return append(u32be(netID), a.Marshal()...)
+// AnchorPayload is the submit/supersede payload: subjectNetworkID(4) | anchor(237).
+//
+// Two network ids are in play and they are different things. The OP is bound
+// (opDigest) to the A-chain's own network id, so an op signed for one A-chain
+// cannot run on another. The ANCHOR is about a sovereign chain whose network id
+// IS its chain id (Hanzo 36963/36962/36964), so the payload carries that id and
+// it must equal anchor.ChainID. A chain id that does not fit 32 bits cannot be
+// a sovereign network id and is refused.
+func AnchorPayload(a *poai.Anchor) []byte {
+	return append(u32be(uint32(a.ChainID)), a.Marshal()...)
 }
 
-func (e *Emission) submitAnchor(ts uint64, p []byte, supersede bool) error {
+// submitAnchor accepts a chain's anchor. Its Cumulative must equal the replay
+// sum already charged to era 0, so the genesis supply is exactly the attested
+// replay; nothing is added to the era total here. After it, back-dated
+// attestation for the chain is closed.
+func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 	if len(p) != 4+poai.AnchorSize {
 		return ErrEmissionOp
-	}
-	if binary.BigEndian.Uint32(p) != e.netID {
-		return ErrWrongNetwork
 	}
 	a, err := poai.UnmarshalAnchor(p[4:])
 	if err != nil {
 		return err
 	}
+	if a.ChainID > 0xFFFFFFFF || uint64(binary.BigEndian.Uint32(p)) != a.ChainID {
+		return ErrWrongNetwork
+	}
+	if !isSet(e.st.GetState(slotHash(nsEmitAllow, u64h(a.ChainID)))) {
+		return ErrChainNotAllowed
+	}
 	if err := a.Admissible(); err != nil {
 		return err
 	}
-	k, err := e.advance(ts)
-	if err != nil {
-		return err
-	}
-	if a.Era > k {
+	if a.Era != 0 {
 		return poai.ErrAnchor
 	}
 	key := u64h(a.ChainID)
@@ -584,38 +682,8 @@ func (e *Emission) submitAnchor(ts uint64, p []byte, supersede bool) error {
 	case !supersede && old != nil:
 		return ErrAnchorExists
 	}
-
-	// Re-account: the old anchor's emission leaves its era, the new one joins
-	// its own, and the result must sit under that era's cap.
-	cum := map[uint32]*uint256.Int{}
-	get := func(era uint32) *uint256.Int {
-		if v, ok := cum[era]; ok {
-			return v
-		}
-		v := new(uint256.Int).Set(e.eraCum(era))
-		cum[era] = v
-		return v
-	}
-	if old != nil {
-		oa, err := poai.UnmarshalAnchor(old)
-		if err != nil {
-			return ErrEmissionCorrupt
-		}
-		t := get(oa.Era)
-		if t.Lt(&oa.Cumulative) {
-			return ErrEmissionCorrupt
-		}
-		t.Sub(t, &oa.Cumulative)
-	}
-	t := get(a.Era)
-	if _, over := t.AddOverflow(t, &a.Cumulative); over {
-		return ErrEraCapExhausted
-	}
-	if c := poai.EraCap(a.Era); t.Gt(&c) {
-		return ErrEraCapExhausted
-	}
-	for era, v := range cum {
-		e.setEraCum(era, v)
+	if _, sum := e.replay(a.ChainID); !sum.Eq(&a.Cumulative) {
+		return ErrAnchorMismatch
 	}
 	putBlob(e.st, nsEmitAnchor, key, a.Marshal())
 	e.st.SetState(slotHash(nsEmitGen, key), u64h(e.generation(a.ChainID)+1))
@@ -623,110 +691,232 @@ func (e *Emission) submitAnchor(ts uint64, p []byte, supersede bool) error {
 	return nil
 }
 
-// ---- attestation -----------------------------------------------------------
+// ---- replay: back-dated work -----------------------------------------------
 
-// Attest payload: task(32) dest(8) user(20) provider(20) quality(1).
-const attestPayloadSize = 32 + 8 + 20 + 20 + 1
+// Replay payload: chainId(8) epoch(4) requests(4) work(8).
+const replayPayloadSize = 8 + 4 + 4 + 8
+
+// ReplayPayload is the OpReplay payload: one closed era-0 epoch of historic
+// work for a chain, as the totals its payout is computed from.
+func ReplayPayload(chain uint64, epoch, requests uint32, work uint64) []byte {
+	b := binary.BigEndian.AppendUint64(nil, chain)
+	b = binary.BigEndian.AppendUint32(b, epoch)
+	b = binary.BigEndian.AppendUint32(b, requests)
+	return binary.BigEndian.AppendUint64(b, work)
+}
+
+// replayEpoch attests one era-0 epoch of historic compute, strictly in order
+// and once, before the chain's anchor exists. The whole epoch is one claim, so
+// its payout is min(EpochBudget, Ceiling x Requests) under the same rules as
+// live emission, and it counts against era 0.
+func (e *Emission) replayEpoch(ts uint64, b []byte) error {
+	if len(b) != replayPayloadSize {
+		return ErrEmissionOp
+	}
+	chain := binary.BigEndian.Uint64(b)
+	epoch := binary.BigEndian.Uint32(b[8:])
+	requests := binary.BigEndian.Uint32(b[12:])
+	work := binary.BigEndian.Uint64(b[16:])
+
+	if !isSet(e.st.GetState(slotHash(nsEmitAllow, u64h(chain)))) {
+		return ErrChainNotAllowed
+	}
+	if e.generation(chain) != 0 {
+		return ErrReplayClosed
+	}
+	next, sum := e.replay(chain)
+	if epoch != next {
+		return ErrReplayOrder
+	}
+	info := e.eraInfo(0)
+	if uint64(epoch) >= info.epochs {
+		return ErrReplayOrder
+	}
+	if ts < info.epochEnd(epoch) {
+		return ErrReplayFuture
+	}
+	if requests == 0 || work == 0 || work > uint64(requests)*100 {
+		return ErrNoPayout
+	}
+	p := e.params()
+	budget := poai.EpochBudget(0, uint32(info.epochs))
+	pay := poai.Payout(&budget, &p.Ceiling, requests, work, work)
+	if pay.IsZero() {
+		return ErrNoPayout
+	}
+	era := new(uint256.Int).Set(e.eraCum(0))
+	if _, over := era.AddOverflow(era, &pay); over {
+		return ErrEraCapExhausted
+	}
+	if c := poai.EraCap(0); era.Gt(&c) {
+		return ErrEraCapExhausted
+	}
+	newSum := new(uint256.Int).Add(sum, &pay)
+	e.setEpoch(0, epoch, work, &pay)
+	e.setEraCum(0, era)
+	e.st.SetState(slotHashIdx(nsEmitReplay, u64h(chain), 0), u64h(uint64(next)+1))
+	e.st.SetState(slotHashIdx(nsEmitReplay, u64h(chain), 1), h32(newSum))
+	return nil
+}
+
+// ---- live attestation and issuance -----------------------------------------
+
+// Attest payload: task(32) dest(8) user(20) provider(20) quality(1) requests(4).
+const attestPayloadSize = 32 + 8 + 20 + 20 + 1 + 4
 
 // AttestPayload is the OpAttest payload.
-func AttestPayload(task common.Hash, dest uint64, user, provider common.Address, quality uint8) []byte {
+func AttestPayload(task common.Hash, dest uint64, user, provider common.Address, quality uint8, requests uint32) []byte {
 	b := append([]byte{}, task[:]...)
 	b = binary.BigEndian.AppendUint64(b, dest)
 	b = append(b, user[:]...)
 	b = append(b, provider[:]...)
-	return append(b, quality)
+	b = append(b, quality)
+	return binary.BigEndian.AppendUint32(b, requests)
 }
 
-// attest issues the record for one settled task. The claim id is derived from
-// the task and the C-chain intent that created it, never from calldata, and is
-// bound to exactly one destination: a second attestation of the same task is
-// refused whatever destination it names.
+// IssuePayload is the OpIssue payload: the claim id.
+func IssuePayload(claim [32]byte) []byte { return append([]byte{}, claim[:]...) }
+
+// ClaimOf is the claim id the ledger derives for a settled task.
+func (e *Emission) ClaimOf(task common.Hash) [32]byte {
+	return poai.ClaimID(task, e.st.GetState(slotHash(nsTaskIntent, task)))
+}
+
+// A registered claim: dest(8) user(20) provider(20) quality(1) requests(4)
+// era(4) epoch(4) paramsEpoch(8) generation(8).
+const pendingSize = 8 + 20 + 20 + 1 + 4 + 4 + 4 + 8 + 8
+
+// attest registers one settled task's work in the open epoch. The claim id is
+// derived from the task and the C-chain intent that created it, never from
+// calldata, and is bound to exactly one destination: a second registration of
+// the same task is refused whatever destination it names. Nothing is paid
+// here; the payout is fixed only when the epoch closes.
 func (e *Emission) attest(ts uint64, b []byte) error {
 	if len(b) != attestPayloadSize {
 		return ErrEmissionOp
 	}
 	task := common.BytesToHash(b[:32])
 	dest := binary.BigEndian.Uint64(b[32:])
-	var user, provider [20]byte
-	copy(user[:], b[40:60])
-	copy(provider[:], b[60:80])
 	quality := b[80]
+	requests := binary.BigEndian.Uint32(b[81:])
 
 	t := readTask(e.st, task)
 	if t.Status != TaskSettled || !isSet(e.st.GetState(slotHash(nsSettled, task))) {
 		return ErrTaskNotSettled
 	}
-	claim := poai.ClaimID(task, e.st.GetState(slotHash(nsTaskIntent, task)))
-	if readUint64(e.st, slotHash(nsEmitClaim, common.Hash(claim))) != 0 {
+	claim := e.ClaimOf(task)
+	if getBlob(e.st, nsEmitPend, common.Hash(claim)) != nil {
 		return ErrClaimSpent
 	}
-	if e.generation(dest) == 0 {
+	gen := e.generation(dest)
+	if gen == 0 {
 		return ErrNoAnchor
+	}
+	p := e.params()
+	if requests == 0 || quality == 0 || quality > 100 || quality < p.QualityMin {
+		return ErrNoPayout
 	}
 	k, err := e.advance(ts)
 	if err != nil {
 		return err
 	}
-	p := e.params()
-	gross := poai.Gross(&p.Rate, quality)
-	cum := new(uint256.Int).Set(e.eraCum(k))
-	if _, over := cum.AddOverflow(cum, &gross); over {
+	idx := e.eraInfo(k).epochOf(ts)
+	work := uint64(requests) * uint64(quality)
+	total := e.epochWork(k, idx)
+	if total+work < total {
 		return ErrEraCapExhausted
 	}
-	if c := poai.EraCap(k); cum.Gt(&c) {
+	e.setEpoch(k, idx, total+work, e.epochCum(k, idx))
+
+	rec := make([]byte, 0, pendingSize)
+	rec = binary.BigEndian.AppendUint64(rec, dest)
+	rec = append(rec, b[40:60]...)
+	rec = append(rec, b[60:80]...)
+	rec = append(rec, quality)
+	rec = binary.BigEndian.AppendUint32(rec, requests)
+	rec = binary.BigEndian.AppendUint32(rec, k)
+	rec = binary.BigEndian.AppendUint32(rec, idx)
+	rec = binary.BigEndian.AppendUint64(rec, p.Epoch)
+	rec = binary.BigEndian.AppendUint64(rec, gen)
+	putBlob(e.st, nsEmitPend, common.Hash(claim), rec)
+	return nil
+}
+
+// issue turns a registered claim into a Record once its epoch has closed and
+// the epoch's work total is final. The payout is the claim's pro-rata share of
+// the epoch budget, capped at Ceiling x Requests; the epoch's cumulative can
+// never pass the budget and the era total can never pass the era cap.
+func (e *Emission) issue(ts uint64, b []byte) error {
+	if len(b) != 32 {
+		return ErrEmissionOp
+	}
+	claim := common.BytesToHash(b)
+	pend := getBlob(e.st, nsEmitPend, claim)
+	if len(pend) != pendingSize {
+		return ErrNotRegistered
+	}
+	if readUint64(e.st, slotHash(nsEmitClaim, claim)) != 0 {
+		return ErrClaimSpent
+	}
+	dest := binary.BigEndian.Uint64(pend)
+	var user, provider [20]byte
+	copy(user[:], pend[8:28])
+	copy(provider[:], pend[28:48])
+	quality := pend[48]
+	requests := binary.BigEndian.Uint32(pend[49:])
+	era := binary.BigEndian.Uint32(pend[53:])
+	epoch := binary.BigEndian.Uint32(pend[57:])
+	pe := binary.BigEndian.Uint64(pend[61:])
+	gen := binary.BigEndian.Uint64(pend[69:])
+
+	info := e.eraInfo(era)
+	if ts < info.epochEnd(epoch) {
+		return ErrEpochOpen
+	}
+	if e.generation(dest) != gen {
+		return ErrRecordVoid
+	}
+	p, err := e.paramsAt(pe)
+	if err != nil {
+		return err
+	}
+	budget := poai.EpochBudget(era, uint32(info.epochs))
+	work := uint64(requests) * uint64(quality)
+	epochWork := e.epochWork(era, epoch)
+	gross := poai.Payout(&budget, &p.Ceiling, requests, work, epochWork)
+	if gross.IsZero() {
+		return ErrNoPayout
+	}
+	cum := new(uint256.Int).Set(e.epochCum(era, epoch))
+	if _, over := cum.AddOverflow(cum, &gross); over || cum.Gt(&budget) {
+		return ErrEraCapExhausted
+	}
+	eraTotal := new(uint256.Int).Set(e.eraCum(era))
+	if _, over := eraTotal.AddOverflow(eraTotal, &gross); over {
+		return ErrEraCapExhausted
+	}
+	if c := poai.EraCap(era); eraTotal.Gt(&c) {
 		return ErrEraCapExhausted
 	}
 	seq := e.meta64(mSeq) + 1
 	r := poai.Record{
 		ClaimID: claim, DestChain: dest, User: user, Provider: provider,
-		Quality: quality, Era: k, Gross: gross, CumulativeAfter: *cum,
-		ParamsEpoch: p.Epoch, Seq: seq, Issued: ts, Expiry: ts + p.ClaimTTL,
+		Quality: quality, Requests: requests, Era: era, Epoch: epoch, EraEpochs: uint32(info.epochs),
+		Work: work, EpochWork: epochWork, EpochBudget: budget, Gross: gross, CumulativeAfter: *cum,
+		ParamsEpoch: pe, Seq: seq, Issued: ts, Expiry: ts + p.ClaimTTL,
 	}
 	if err := r.Check(&p); err != nil {
 		return err
 	}
-	e.setEraCum(k, cum)
+	e.setEpoch(era, epoch, epochWork, cum)
+	e.setEraCum(era, eraTotal)
 	e.setMeta64(mSeq, seq)
-	e.st.SetState(slotHash(nsEmitClaim, common.Hash(claim)), u64h(seq))
+	e.st.SetState(slotHash(nsEmitClaim, claim), u64h(seq))
 	putBlob(e.st, nsEmitRec, u64h(seq), r.Marshal())
 	return nil
 }
 
 // ---- warp messages ---------------------------------------------------------
-
-// AnchorAttestationSize is the encoded length of an AnchorAttestation.
-const AnchorAttestationSize = 8 + 4 + 32 + 8
-
-// AnchorAttestation is what the A-chain tells a chain about its anchor
-// (HIP-1479): chainId(8) | generation(4) | anchorDigest(32) | seqFloor(8). A
-// chain rejects any record whose seq is below seqFloor.
-type AnchorAttestation struct {
-	ChainID      uint64
-	Generation   uint32
-	AnchorDigest [32]byte
-	SeqFloor     uint64
-}
-
-// Marshal is the canonical big-endian encoding.
-func (a *AnchorAttestation) Marshal() []byte {
-	b := binary.BigEndian.AppendUint64(make([]byte, 0, AnchorAttestationSize), a.ChainID)
-	b = binary.BigEndian.AppendUint32(b, a.Generation)
-	b = append(b, a.AnchorDigest[:]...)
-	return binary.BigEndian.AppendUint64(b, a.SeqFloor)
-}
-
-// UnmarshalAnchorAttestation is strict: exact length.
-func UnmarshalAnchorAttestation(b []byte) (AnchorAttestation, error) {
-	var a AnchorAttestation
-	if len(b) != AnchorAttestationSize {
-		return a, ErrEmissionOp
-	}
-	a.ChainID = binary.BigEndian.Uint64(b)
-	a.Generation = binary.BigEndian.Uint32(b[8:])
-	copy(a.AnchorDigest[:], b[12:44])
-	a.SeqFloor = binary.BigEndian.Uint64(b[44:])
-	return a, nil
-}
 
 func (e *Emission) message(payload []byte) (*warp.Message, error) {
 	return warp.NewMessage(e.netID, e.chainID, payload)
@@ -748,12 +938,12 @@ func (e *Emission) RecordMessage(claim [32]byte) (*warp.Message, error) {
 }
 
 // Attestation reads a chain's current AnchorAttestation.
-func (e *Emission) Attestation(chain uint64) (AnchorAttestation, error) {
+func (e *Emission) Attestation(chain uint64) (poai.AnchorAttestation, error) {
 	a, gen, err := e.Anchor(chain)
 	if err != nil {
-		return AnchorAttestation{}, err
+		return poai.AnchorAttestation{}, err
 	}
-	return AnchorAttestation{ChainID: chain, Generation: uint32(gen), AnchorDigest: a.Digest(), SeqFloor: e.seqFloor(chain)}, nil
+	return poai.AnchorAttestation{ChainID: chain, Generation: uint32(gen), AnchorDigest: a.Digest(), SeqFloor: e.seqFloor(chain)}, nil
 }
 
 // AnchorMessage is the unsigned warp message for a chain's AnchorAttestation.

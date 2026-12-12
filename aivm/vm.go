@@ -122,6 +122,11 @@ type Config struct {
 	// own finality. AIVM is chain-agnostic — same code runs everywhere.
 	HostChainID string `json:"hostChainID"`
 
+	// PoAIGenesisStart is the unix time era 0 of Proof-of-AI emission began
+	// (2026-09-19 00:00:00 UTC). It is poai.Params.GenesisStart; the ledger
+	// itself holds no date.
+	PoAIGenesisStart uint64 `json:"poaiGenesisStart"`
+
 	// VerificationMode selects the result-verification strategy.
 	// Default: ModeOptimistic (public-BFT-safe).
 	VerificationMode VerificationMode `json:"verificationMode"`
@@ -175,6 +180,7 @@ func DefaultConfig() Config {
 		MaxProvidersPerNode:   100,
 		MaxTasksPerProvider:   10,
 		HostChainID:           "primary",
+		PoAIGenesisStart:      1789776000,
 		VerificationMode:      ModeOptimistic,
 		ChallengeWindowBlocks: 100,
 		RedundancyFactor:      3,
