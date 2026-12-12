@@ -48,6 +48,7 @@ type rig struct {
 	sub actor
 	a2  actor // second attester
 	a3  actor // third attester
+	a4  actor // fourth attester
 }
 
 // wide is the parameter set whose per-request ceiling is the maximum and whose
@@ -62,13 +63,13 @@ func wide() poai.Params {
 
 func newRig(t testing.TB, net uint32) *rig { return newRigP(t, net, poai.Default(t0)) }
 
-func newRigP(t testing.TB, net uint32, p poai.Params) *rig { return newRigT(t, net, p, 2) }
+func newRigP(t testing.TB, net uint32, p poai.Params) *rig { return newRigT(t, net, p, 3) }
 
-// newRigT is a rig with three attesters of whom threshold must agree.
+// newRigT is a rig with four attesters of whom threshold must agree.
 func newRigT(t testing.TB, net uint32, p poai.Params, threshold uint32) *rig {
 	st := NewMemState()
-	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3), a2: newActor(t, 4), a3: newActor(t, 6)}
-	if err := r.em.Init(r.gov.id, p, []common.Hash{r.att.id, r.a2.id, r.a3.id}, threshold); err != nil {
+	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3), a2: newActor(t, 4), a3: newActor(t, 6), a4: newActor(t, 7)}
+	if err := r.em.Init(r.gov.id, p, [][]byte{r.att.pub, r.a2.pub, r.a3.pub, r.a4.pub}, threshold); err != nil {
 		t.Fatal(err)
 	}
 	r.do(t0, r.gov, OpAllowModel, AllowModelPayload(spec, true))
@@ -156,21 +157,26 @@ func (r *rig) attestBy(a actor, ts uint64, task common.Hash, dest uint64, q uint
 	return r.do(ts, a, OpAttest, AttestPayload(task, dest, q))
 }
 
-// attest has the first two attesters vote the same tuple (the rig's default
-// quorum is two of three). It reports the first error.
+// attest has the first three attesters vote the same tuple (the rig's default
+// quorum is three of four). It reports the first error.
 func (r *rig) attest(ts uint64, task common.Hash, dest uint64, q uint8, _ uint64) error {
 	if err := r.attestBy(r.att, ts, task, dest, q); err != nil {
 		return err
 	}
-	return r.attestBy(r.a2, ts, task, dest, q)
-}
-
-// replay has the first two attesters vote the same replay epoch.
-func (r *rig) replay(ts uint64, payload []byte) error {
-	if err := r.do(ts, r.att, OpReplay, payload); err != nil {
+	if err := r.attestBy(r.a2, ts, task, dest, q); err != nil {
 		return err
 	}
-	return r.do(ts, r.a2, OpReplay, payload)
+	return r.attestBy(r.a3, ts, task, dest, q)
+}
+
+// replay has the first three attesters vote the same replay epoch.
+func (r *rig) replay(ts uint64, payload []byte) error {
+	for _, a := range []actor{r.att, r.a2} {
+		if err := r.do(ts, a, OpReplay, payload); err != nil {
+			return err
+		}
+	}
+	return r.do(ts, r.a3, OpReplay, payload)
 }
 
 func (r *rig) issue(ts uint64, task common.Hash) error {
@@ -648,7 +654,7 @@ func TestRestartPersistence(t *testing.T) {
 	if err != nil || len(m.Payload) != poai.RecordSize {
 		t.Fatalf("message %v", err)
 	}
-	if err := em2.Init(r.gov.id, p, []common.Hash{r.att.id, r.a2.id, r.a3.id}, 2); !errors.Is(err, ErrEmissionInit) {
+	if err := em2.Init(r.gov.id, p, [][]byte{r.att.pub, r.a2.pub, r.a3.pub, r.a4.pub}, 3); !errors.Is(err, ErrEmissionInit) {
 		t.Fatal("re-init allowed")
 	}
 }
@@ -689,7 +695,7 @@ func FuzzParseOp(f *testing.F) {
 func FuzzApply(f *testing.F) {
 	st := NewMemState()
 	em := NewEmission(st, netDev, ids.ID{9})
-	_ = em.Init(common.Hash{1}, poai.Default(t0), []common.Hash{{2}, {3}, {4}}, 2)
+	_ = em.Init(common.Hash{1}, poai.Default(t0), [][]byte{bytes.Repeat([]byte{2}, 1952), bytes.Repeat([]byte{3}, 1952), bytes.Repeat([]byte{4}, 1952)}, 3)
 	f.Add([]byte{OpAttest, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		before := em.Root()

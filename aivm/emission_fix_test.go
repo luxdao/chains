@@ -4,6 +4,7 @@
 package aivm
 
 import (
+	"bytes"
 	"errors"
 	"math"
 	"testing"
@@ -116,7 +117,7 @@ func TestOldSettledTaskCannotBeBatchedIntoALaterEpoch(t *testing.T) {
 }
 
 func TestAttestNeedsAThresholdOfDistinctAttestersOnOneTuple(t *testing.T) {
-	r := newRig(t, netDev) // two of three
+	r := newRig(t, netDev) // three of four
 	r.anchor(devAddr)
 	task := r.settle(1)
 	r.must(r.attestBy(r.att, t0+5, task, devAddr, 100))
@@ -129,11 +130,12 @@ func TestAttestNeedsAThresholdOfDistinctAttestersOnOneTuple(t *testing.T) {
 			t.Fatalf("second vote of one key (q=%d): %v", q, err)
 		}
 	}
-	r.must(r.attestBy(r.a2, t0+7, task, devAddr, 90)) // disagrees: a different tuple
+	r.must(r.attestBy(r.a2, t0+7, task, devAddr, 90))  // disagrees: a different tuple
+	r.must(r.attestBy(r.a3, t0+8, task, devAddr, 100)) // two of tuple 100
 	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
-		t.Fatalf("disagreeing votes registered: %v", err)
+		t.Fatalf("below threshold registered: %v", err)
 	}
-	r.must(r.attestBy(r.a3, t0+8, task, devAddr, 100)) // completes att's tuple
+	r.must(r.attestBy(r.a4, t0+9, task, devAddr, 100)) // third vote on tuple 100
 	r.must(r.issue(r.epochEnd(0, 0), task))
 	if rec := r.record(task).Record; rec.Requests != 1 || rec.Quality != 100 {
 		t.Fatalf("requests %d quality %d", rec.Requests, rec.Quality)
@@ -162,49 +164,105 @@ func TestOneAttesterCannotFanOneTaskIntoManyOps(t *testing.T) {
 func TestQuorumFloorAndGovernorCannotChangeTheAttesterSet(t *testing.T) {
 	st := NewMemState()
 	em := NewEmission(st, netDev, ids.ID{9})
-	a, b, c, g := common.Hash{1}, common.Hash{2}, common.Hash{3}, common.Hash{9}
+	pk := func(b byte) []byte { return bytes.Repeat([]byte{b}, 1952) }
+	a, b, c, d := pk(1), pk(2), pk(3), pk(4)
+	g := common.Hash{9}
 	for name, tc := range map[string]struct {
-		set []common.Hash
+		set [][]byte
 		thr uint32
 	}{
-		"threshold 1":     {[]common.Hash{a, b, c}, 1},
-		"minority":        {[]common.Hash{a, b, c}, 1},
-		"half of four":    {[]common.Hash{a, b, c, {4}}, 2},
-		"governor in set": {[]common.Hash{a, b, g}, 2},
-		"duplicate":       {[]common.Hash{a, a, b}, 2},
-		"threshold > n":   {[]common.Hash{a, b}, 3},
+		"threshold 1":     {[][]byte{a, b, c}, 1},
+		"two thirds":      {[][]byte{a, b, c}, 2},
+		"half of four":    {[][]byte{a, b, c, d}, 2},
+		"governor in set": {[][]byte{a, b, pk(5)}, 3},
+		"duplicate":       {[][]byte{a, a, b}, 3},
+		"threshold > n":   {[][]byte{a, b}, 3},
+		"short key":       {[][]byte{a, b, c[:10]}, 3},
 	} {
-		if err := em.Init(g, poai.Default(t0), tc.set, tc.thr); !errors.Is(err, ErrBadRole) {
+		gov := g
+		if name == "governor in set" {
+			gov = KeyID(pk(5))
+		}
+		if err := em.Init(gov, poai.Default(t0), tc.set, tc.thr); !errors.Is(err, ErrBadRole) {
 			t.Fatalf("%s accepted: %v", name, err)
 		}
 	}
 	r := newRig(t, netDev)
 	k := newActor(t, 0x70)
-	grant := append(append([]byte{RoleAttester}, k.id[:]...), 1)
-	if err := r.do(t0, r.gov, OpSetRole, grant); !errors.Is(err, ErrEmissionAuth) {
+	if err := r.do(t0, r.gov, OpSetRole, AttesterAddPayload(k.pub)); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("governor changed the attester set: %v", err)
 	}
-	// The set votes: two of three admit a fourth, which would make the quorum
-	// 2 of 4 (not a majority) and so is refused.
-	r.must(r.do(t0, r.att, OpSetRole, grant))
-	if err := r.do(t0, r.a2, OpSetRole, grant); !errors.Is(err, ErrBadRole) {
-		t.Fatalf("admission that breaks the majority: %v", err)
+	// Admitting a fifth would make the quorum 3 of 5, below two thirds: refused
+	// when the vote completes.
+	r.must(r.do(t0, r.att, OpSetRole, AttesterAddPayload(k.pub)))
+	r.must(r.do(t0, r.a2, OpSetRole, AttesterAddPayload(k.pub)))
+	if err := r.do(t0, r.a3, OpSetRole, AttesterAddPayload(k.pub)); !errors.Is(err, ErrBadRole) {
+		t.Fatalf("admission that breaks two thirds: %v", err)
 	}
-	// Removing one keeps 2 of 2, which is allowed; removing a second is not.
-	rm := append(append([]byte{RoleAttester}, r.a3.id[:]...), 0)
-	r.must(r.do(t0, r.att, OpSetRole, rm))
-	r.must(r.do(t0, r.a2, OpSetRole, rm))
-	if r.em.role(RoleAttester, r.a3.id) {
-		t.Fatal("removed attester still attests")
+	if r.em.AttesterGeneration() != 1 {
+		t.Fatal("a refused change moved the generation")
 	}
-	rm2 := append(append([]byte{RoleAttester}, r.a2.id[:]...), 0)
+	// Removal: three of four remove one; the set is then 3 of 3.
+	rm := AttesterRemovePayload(r.a4.pub)
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		r.must(r.do(t0, a, OpSetRole, rm))
+	}
+	if r.em.role(RoleAttester, r.a4.id) || r.em.AttesterGeneration() != 2 {
+		t.Fatalf("removal: role %v gen %d", r.em.role(RoleAttester, r.a4.id), r.em.AttesterGeneration())
+	}
+	// A further removal would leave fewer than the threshold: refused.
+	rm2 := AttesterRemovePayload(r.a3.pub)
 	r.must(r.do(t0, r.att, OpSetRole, rm2))
-	if err := r.do(t0, r.a2, OpSetRole, rm2); !errors.Is(err, ErrBadRole) {
+	r.must(r.do(t0, r.a2, OpSetRole, rm2))
+	if err := r.do(t0, r.a3, OpSetRole, rm2); !errors.Is(err, ErrBadRole) {
 		t.Fatalf("set shrunk below the threshold: %v", err)
 	}
 	// The governor still manages submitters.
 	sg := append(append([]byte{RoleSubmitter}, k.id[:]...), 1)
 	r.must(r.do(t0, r.gov, OpSetRole, sg))
+}
+
+// The handoff the A-chain serves is exactly what a destination's applyAttesters
+// parses and validates: the next generation's keys, the same threshold, the
+// destination's chain id, and the generation the destination expects next.
+func TestHandoffMessageIsWhatTheDestinationValidates(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	if _, err := r.em.AttesterHandoffMessage(devAddr, 2); !errors.Is(err, ErrEmissionUnknownID) {
+		t.Fatalf("handoff to a generation that does not exist: %v", err)
+	}
+	if _, err := r.em.AttesterHandoffMessage(5, 2); !errors.Is(err, ErrNoAnchor) {
+		t.Fatalf("handoff for a chain with no anchor: %v", err)
+	}
+	k := newActor(t, 0x71)
+	// Rotate: remove a4, admit nobody (3 of 3 stays above two thirds).
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		r.must(r.do(t0, a, OpSetRole, AttesterRemovePayload(r.a4.pub)))
+	}
+	_ = k
+	m, err := r.em.AttesterHandoffMessage(devAddr, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := poai.UnmarshalHandoff(m.Payload)
+	if err != nil || h.Validate() != nil {
+		t.Fatalf("destination refuses it: %v %v", err, h.Validate())
+	}
+	if h.ChainID != devAddr || h.Generation != 2 || h.Threshold != 3 || len(h.Attesters) != 3 {
+		t.Fatalf("%+v", h)
+	}
+	for i, want := range [][]byte{r.att.pub, r.a2.pub, r.a3.pub} {
+		if !bytes.Equal(h.Attesters[i], want) {
+			t.Fatalf("attester %d", i)
+		}
+	}
+	// Bound to its destination: another chain's handoff differs and carries its id.
+	r.anchor(96369)
+	m2, _ := r.em.AttesterHandoffMessage(96369, 2)
+	h2, _ := poai.UnmarshalHandoff(m2.Payload)
+	if h2.ChainID != 96369 || h2.Digest() == h.Digest() {
+		t.Fatal("handoffs of two destinations coincide")
+	}
 }
 
 func TestEmissionNeedsAnApprovedModelAndADistinctProvider(t *testing.T) {
@@ -279,10 +337,10 @@ func seededVM(t *testing.T, subs []actor) (*VM, actor, []actor) {
 	vm := oneVM(t)
 	now := uint64(time.Now().Unix())
 	gov := newActor(t, 1)
-	att := []actor{newActor(t, 2), newActor(t, 4), newActor(t, 6)}
+	att := []actor{newActor(t, 2), newActor(t, 4), newActor(t, 6), newActor(t, 7)}
 	require.NoError(t, vm.Seed(func(st QuorumState, _ QuorumLedger) error {
 		em := NewEmission(st, vm.networkID, vm.chainID)
-		if err := em.Init(gov.id, poai.Default(now-100), []common.Hash{att[0].id, att[1].id, att[2].id}, 2); err != nil {
+		if err := em.Init(gov.id, poai.Default(now-100), [][]byte{att[0].pub, att[1].pub, att[2].pub, att[3].pub}, 3); err != nil {
 			return err
 		}
 		do := func(a actor, kind uint8, p []byte) {

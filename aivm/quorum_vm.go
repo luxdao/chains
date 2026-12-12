@@ -295,7 +295,7 @@ outer:
 
 // SeedEmission initialises the emission ledger at genesis, outside consensus,
 // exactly as Seed does for engine balances.
-func (vm *VM) SeedEmission(governor common.Hash, p poai.Params, attesters []common.Hash, threshold uint32) error {
+func (vm *VM) SeedEmission(governor common.Hash, p poai.Params, attesters [][]byte, threshold uint32) error {
 	return vm.Seed(func(st QuorumState, _ QuorumLedger) error {
 		return NewEmission(st, vm.networkID, vm.chainID).Init(governor, p, attesters, threshold)
 	})

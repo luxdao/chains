@@ -146,6 +146,8 @@ var (
 	nsEmitVote    = []byte("av/poai.vote")     // (tuple digest, attester) -> voted
 	nsEmitTally   = []byte("av/poai.tally")    // tuple digest -> distinct votes
 	nsEmitVoid    = []byte("av/poai.void")     // claim voided by a superseding anchor
+	nsEmitSet     = []byte("av/poai.set")      // generation -> concatenated attester public keys
+	nsEmitPub     = []byte("av/poai.pub")      // attester key id -> public key
 	nsEmitModel   = []byte("av/poai.model")    // approved model spec -> on
 	nsTaskTime    = []byte("av/task.time")     // per-task settlement block time (unix s)
 )
@@ -161,6 +163,7 @@ const (
 	mReplaySpan // epochs 0..span-1 of era 0 are replayed and closed to live work
 	mThreshold  // distinct attesters that must agree on a tuple
 	mAttesters  // size of the attester set
+	mAttGen     // attester-set generation: 1 at genesis, +1 per change
 )
 
 // Emission is a handle on the ledger. It carries no state of its own.
@@ -334,28 +337,36 @@ func (e *Emission) replay(chain uint64) (next uint32, sum *uint256.Int) {
 // the start of era 0. attesters is the genesis attester set and threshold how many of them
 // must sign the same tuple before work is registered; the threshold is fixed at
 // genesis and the set changes only by a vote of the set itself.
-func (e *Emission) Init(governor common.Hash, p poai.Params, attesters []common.Hash, threshold uint32) error {
+func (e *Emission) Init(governor common.Hash, p poai.Params, attesters [][]byte, threshold uint32) error {
 	if isSet(e.meta(mInit)) {
 		return ErrEmissionInit
 	}
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	// The quorum is a strict majority of the set and at least two keys, and the
+	// The quorum is a supermajority of the set (above two thirds, the rule every
+	// destination applies to the same set) and at least two keys, and the
 	// governor is not in it: no one key, and not the key that sets the rules,
 	// can register work alone.
 	n := uint64(len(attesters))
-	if !isSet(governor) || threshold < 2 || uint64(threshold) > n || 2*uint64(threshold) <= n {
+	if !isSet(governor) || threshold < 2 || uint64(threshold) > n || n > poai.MaxAttesters || 3*uint64(threshold) <= 2*n {
 		return ErrBadRole
 	}
 	seen := map[common.Hash]bool{}
-	for _, a := range attesters {
-		if !isSet(a) || a == governor || seen[a] {
+	for _, pub := range attesters {
+		if len(pub) != poai.MLDSA65PublicKeySize {
+			return ErrBadRole
+		}
+		a := KeyID(pub)
+		if a == governor || seen[a] {
 			return ErrBadRole
 		}
 		seen[a] = true
 		e.st.SetState(slotHashAddr(nsEmitRole, a, common.BytesToAddress([]byte{RoleAttester})), oneHash())
+		putBlob(e.st, nsEmitPub, a, pub)
 	}
+	e.putSet(1, attesters)
+	e.setMeta64(mAttGen, 1)
 	e.setMeta64(mAttesters, n)
 	e.setMeta64(mThreshold, uint64(threshold))
 	e.setMeta(mInit, oneHash())
@@ -364,6 +375,48 @@ func (e *Emission) Init(governor common.Hash, p poai.Params, attesters []common.
 	e.setMeta64(mEra, 0)
 	e.setEraInfo(0, eraInfo{p.GenesisStart, p.EraSeconds, uint64(p.EraEpochs)})
 	return nil
+}
+
+func (e *Emission) putSet(gen uint64, keys [][]byte) {
+	putBlob(e.st, nsEmitSet, u64h(gen), bytes.Join(keys, nil))
+}
+
+func (e *Emission) getSet(gen uint64) [][]byte {
+	b := getBlob(e.st, nsEmitSet, u64h(gen))
+	var out [][]byte
+	for len(b) >= poai.MLDSA65PublicKeySize {
+		out = append(out, b[:poai.MLDSA65PublicKeySize])
+		b = b[poai.MLDSA65PublicKeySize:]
+	}
+	return out
+}
+
+// AttesterGeneration is the current attester-set generation: 1 at genesis and
+// one more for each admission or removal.
+func (e *Emission) AttesterGeneration() uint64 { return e.meta64(mAttGen) }
+
+// AttesterHandoffMessage is the unsigned warp message that moves a destination
+// chain's pinned signer set to generation gen (>= 2). The generation gen-1 set
+// signs it, and it binds the destination's chain id, so one handoff exists per
+// destination per generation and a destination applies them in order. The
+// signing is the node warp backend's job, as for records. KeyEra is the
+// generation; the Corona group key is empty until a Corona DKG supplies one.
+func (e *Emission) AttesterHandoffMessage(chain, gen uint64) (*warp.Message, error) {
+	if err := e.ready(); err != nil {
+		return nil, err
+	}
+	if _, g, err := e.Anchor(chain); err != nil || g == 0 {
+		return nil, ErrNoAnchor
+	}
+	if gen < 2 || gen > e.meta64(mAttGen) {
+		return nil, ErrEmissionUnknownID
+	}
+	keys := e.getSet(gen)
+	h := poai.AttesterHandoff{ChainID: chain, Generation: gen, Threshold: uint32(e.meta64(mThreshold)), KeyEra: gen, Attesters: keys}
+	if err := h.Validate(); err != nil {
+		return nil, err
+	}
+	return e.message(h.Marshal())
 }
 
 func (e *Emission) ready() error {
@@ -729,42 +782,79 @@ func AllowChainPayload(chain uint64, on bool) []byte {
 }
 
 func (e *Emission) setRole(voter common.Hash, p []byte) error {
-	if len(p) != 1+32+1 || (p[0] != RoleSubmitter && p[0] != RoleAttester) || p[33] > 1 {
+	if len(p) < 1+32+1 || (p[0] != RoleSubmitter && p[0] != RoleAttester) || p[33] > 1 {
 		return ErrEmissionOp
 	}
 	key := common.BytesToHash(p[1:33])
 	slot := slotHashAddr(nsEmitRole, key, common.BytesToAddress([]byte{p[0]}))
 	held := isSet(e.st.GetState(slot))
+	on := p[33] == 1
 	if p[0] == RoleSubmitter {
-		if held == (p[33] == 1) {
+		if len(p) != 34 || held == on {
 			return ErrBadRole
 		}
-		e.st.SetState(slot, boolHash(p[33] == 1))
+		e.st.SetState(slot, boolHash(on))
 		return nil
 	}
-	// An attester-set change takes the same threshold of the current set that
+	// An admission carries the key itself (it is pinned by every destination);
+	// a removal names it. Either takes the same threshold of the current set that
 	// registering work takes.
-	if held == (p[33] == 1) || key == e.meta(mGovernor) {
+	var pub []byte
+	if on {
+		pub = p[34:]
+		if len(p) != 34+poai.MLDSA65PublicKeySize || KeyID(pub) != key {
+			return ErrEmissionOp
+		}
+	} else if len(p) != 34 {
+		return ErrEmissionOp
+	}
+	if held == on || key == e.meta(mGovernor) {
 		return ErrBadRole
 	}
 	if reached, err := e.vote(OpSetRole, p[:33], p, voter); err != nil || !reached {
 		return err
 	}
 	n, thr := e.meta64(mAttesters), e.meta64(mThreshold)
-	if p[33] == 1 {
+	gen := e.meta64(mAttGen)
+	keys := e.getSet(gen)
+	if on {
 		n++
-		if 2*thr <= n {
-			return ErrBadRole // the quorum must stay a majority
+		if n > poai.MaxAttesters || 3*thr <= 2*n {
+			return ErrBadRole // the quorum must stay above two thirds
 		}
+		keys = append(append([][]byte{}, keys...), pub)
+		putBlob(e.st, nsEmitPub, key, pub)
 	} else {
 		if n-1 < thr {
 			return ErrBadRole
 		}
 		n--
+		old := getBlob(e.st, nsEmitPub, key)
+		var kept [][]byte
+		for _, k := range keys {
+			if !bytes.Equal(k, old) {
+				kept = append(kept, k)
+			}
+		}
+		keys = kept
 	}
-	e.st.SetState(slot, boolHash(p[33] == 1))
+	e.st.SetState(slot, boolHash(on))
 	e.setMeta64(mAttesters, n)
+	e.setMeta64(mAttGen, gen+1)
+	e.putSet(gen+1, keys)
 	return nil
+}
+
+// AttesterAddPayload is the OpSetRole payload that admits an attester.
+func AttesterAddPayload(pub []byte) []byte {
+	k := KeyID(pub)
+	return append(append([]byte{RoleAttester}, append(k[:], 1)...), pub...)
+}
+
+// AttesterRemovePayload is the OpSetRole payload that removes an attester.
+func AttesterRemovePayload(pub []byte) []byte {
+	k := KeyID(pub)
+	return append(append([]byte{RoleAttester}, k[:]...), 0)
 }
 
 func boolHash(b bool) common.Hash {
@@ -776,6 +866,11 @@ func boolHash(b bool) common.Hash {
 
 // allowModel approves (or withdraws) a model spec for emission. Default deny:
 // a spec nobody governs earns nothing. Payload: spec(32) | on(1).
+//
+// There is no fee floor: a settled task keeps no fee record (escrow is zeroed at
+// settlement) and Params has no minimum fee per $AI of ceiling, so an approved
+// spec with a near-zero fee still earns up to the ceiling. Closing it needs the
+// intent fee persisted per task and a governed minimum fee in Params.
 func (e *Emission) allowModel(p []byte) error {
 	if len(p) != 33 || p[32] > 1 {
 		return ErrEmissionOp
