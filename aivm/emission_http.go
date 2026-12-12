@@ -18,6 +18,7 @@ package aivm
 //	POST /poai/attest           {"op":"0x<signed OpAttest or OpReplay>"}
 //	POST /poai/issue            {"op":"0x<signed OpIssue>"}
 //	POST /poai/allowChain       {"op":"0x<signed OpAllowChain>"}
+//	POST /poai/allowModel       {"op":"0x<signed OpAllowModel>"}
 //	POST /poai/setRole          {"op":"0x<signed OpSetRole>"}
 //
 // The kind inside the signed op, not the route, decides what runs; a route that
@@ -48,6 +49,7 @@ func emissionRoutes(vm *VM) map[string]http.Handler {
 		"/poai/attest":          s.write(OpAttest, OpReplay),
 		"/poai/issue":           s.write(OpIssue),
 		"/poai/allowChain":      s.write(OpAllowChain),
+		"/poai/allowModel":      s.write(OpAllowModel),
 		"/poai/setRole":         s.write(OpSetRole),
 	}
 }
@@ -83,6 +85,23 @@ func (s *emissionService) getParams(w http.ResponseWriter, r *http.Request) {
 	}
 	s.vm.mu.Lock()
 	defer s.vm.mu.Unlock()
+	if q := r.URL.Query().Get("epoch"); q != "" {
+		ep, perr := strconv.ParseUint(q, 10, 64)
+		if perr != nil {
+			reply(w, nil, ErrEmissionOp)
+			return
+		}
+		p, _, err := em.ParamsAt(ep)
+		out := map[string]any{"epoch": ep}
+		if err == nil {
+			if m, merr := em.ParamsMessageAt(ep); merr == nil {
+				out["message"] = "0x" + hex.EncodeToString(m.Bytes())
+			}
+			out["params"] = "0x" + hex.EncodeToString(p.Marshal())
+		}
+		reply(w, out, err)
+		return
+	}
 	p, err := em.Params()
 	reply(w, map[string]any{
 		"epoch": p.Epoch, "ceiling": p.Ceiling.Dec(), "qualityMin": p.QualityMin,

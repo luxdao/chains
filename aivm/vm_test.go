@@ -306,6 +306,7 @@ func TestVMCreateHandlers(t *testing.T) {
 		"/poai/attest",
 		"/poai/issue",
 		"/poai/allowChain",
+		"/poai/allowModel",
 		"/poai/setRole",
 		"/health",
 	}, keys)
