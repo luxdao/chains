@@ -21,7 +21,7 @@ require (
 	github.com/luxfi/math v1.5.1
 	github.com/luxfi/metric v1.8.1
 	github.com/luxfi/oracle v1.1.3
-	github.com/luxfi/precompile v0.19.24
+	github.com/luxfi/precompile v0.19.25
 	github.com/luxfi/relay v1.1.2
 	github.com/luxfi/runtime v1.3.1
 	github.com/luxfi/sys v0.1.0

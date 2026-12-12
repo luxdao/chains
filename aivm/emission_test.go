@@ -6,6 +6,7 @@ package aivm
 import (
 	"bytes"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/holiman/uint256"
@@ -45,6 +46,7 @@ type rig struct {
 	gov actor
 	att actor
 	sub actor
+	a2  actor // second attester (only a member of the quorum when the rig has threshold > 1)
 }
 
 // wide is the parameter set whose per-request ceiling is the maximum and whose
@@ -59,19 +61,23 @@ func wide() poai.Params {
 
 func newRig(t testing.TB, net uint32) *rig { return newRigP(t, net, poai.Default(t0)) }
 
-func newRigP(t testing.TB, net uint32, p poai.Params) *rig {
+func newRigP(t testing.TB, net uint32, p poai.Params) *rig { return newRigT(t, net, p, 1) }
+
+// newRigT is a rig whose attester quorum is threshold distinct keys.
+func newRigT(t testing.TB, net uint32, p poai.Params, threshold uint32) *rig {
 	st := NewMemState()
-	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3)}
-	if err := r.em.Init(r.gov.id, p); err != nil {
+	r := &rig{t: t, st: st, em: NewEmission(st, net, ids.ID{9}), gov: newActor(t, 1), att: newActor(t, 2), sub: newActor(t, 3), a2: newActor(t, 4)}
+	if err := r.em.Init(r.gov.id, p, threshold); err != nil {
 		t.Fatal(err)
 	}
 	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.att.id[:]...), 1))
+	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleAttester}, r.a2.id[:]...), 1))
 	r.do(t0, r.gov, OpSetRole, append(append([]byte{RoleSubmitter}, r.sub.id[:]...), 1))
 	return r
 }
 
 func (r *rig) sign(a actor, kind uint8, payload []byte) []byte {
-	op, err := SignOp(a.sk, a.pub, r.em.netID, kind, r.em.Nonce(a.id), payload)
+	op, err := SignOp(a.sk, a.pub, r.em.netID, r.em.chainID, kind, r.em.Nonce(a.id), math.MaxUint64, payload)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -114,16 +120,43 @@ func (r *rig) anchor(chain uint64) {
 
 func (r *rig) epochEnd(era, epoch uint32) uint64 { return r.em.eraInfo(era).epochEnd(epoch) }
 
-// settle fabricates a settled task, the one precondition attestation reads.
+var (
+	requester = common.Address{1}
+	provider  = common.Address{2}
+)
+
+// settle fabricates a settled task with a requester and one winning operator.
+// Its settlement time is stamped by the first attest that touches it unless
+// settleAt fixes it.
 func (r *rig) settle(n byte) common.Hash {
 	id := common.Hash{0xAA, n}
-	writeTask(r.st, id, taskRecord{Status: TaskSettled})
+	writeTask(r.st, id, taskRecord{Status: TaskSettled, Requester: requester})
 	r.st.SetState(slotHash(nsSettled, id), oneHash())
+	out := common.Hash{0xCA, n}
+	r.st.SetState(slotHash(nsCanonical, id), out)
+	r.st.SetState(slotHashIdx(nsRevealList, id, 0), common.BytesToHash(provider.Bytes()))
+	r.st.SetState(slotHash(nsRevealCount, id), h32(uint256.NewInt(1)))
+	r.st.SetState(slotHashAddr(nsReveal, id, provider), out)
 	return id
 }
 
-func (r *rig) attest(ts uint64, task common.Hash, dest uint64, q uint8, req uint64) error {
-	return r.do(ts, r.att, OpAttest, AttestPayload(task, dest, common.Address{1}, common.Address{2}, q, uint32(req)))
+func (r *rig) settleAt(n byte, ts uint64) common.Hash {
+	id := r.settle(n)
+	r.st.SetState(slotHash(nsTaskTime, id), h32(uint256.NewInt(ts)))
+	return id
+}
+
+// attest has attester a vote for (task, dest, q). The task's settlement time
+// defaults to ts, as if it settled in the block that is attesting it.
+func (r *rig) attestBy(a actor, ts uint64, task common.Hash, dest uint64, q uint8) error {
+	if readUint64(r.st, slotHash(nsTaskTime, task)) == 0 {
+		r.st.SetState(slotHash(nsTaskTime, task), h32(uint256.NewInt(ts)))
+	}
+	return r.do(ts, a, OpAttest, AttestPayload(task, dest, q))
+}
+
+func (r *rig) attest(ts uint64, task common.Hash, dest uint64, q uint8, _ uint64) error {
+	return r.attestBy(r.att, ts, task, dest, q)
 }
 
 func (r *rig) issue(ts uint64, task common.Hash) error {
@@ -141,10 +174,12 @@ func (r *rig) record(task common.Hash) IssuedRecord {
 func TestProRataSharesTheEpochBudgetAndNeverExceedsIt(t *testing.T) {
 	r := newRigP(t, netDev, wide())
 	r.anchor(devAddr)
-	// two claims in epoch 0: work 4e9*100 and 4e9*50
+	// A busy epoch: prior registered work brings the epoch total to 6e11, so the
+	// budget (not the 1 AI ceiling) is what binds. Two claims of work 100 and 50.
+	r.em.setEpoch(0, 0, 600_000_000_000-150, new(uint256.Int))
 	a, b := r.settle(1), r.settle(2)
-	r.must(r.attest(t0+5, a, devAddr, 100, big))
-	r.must(r.attest(t0+6, b, devAddr, 50, big))
+	r.must(r.attest(t0+5, a, devAddr, 100, 1))
+	r.must(r.attest(t0+6, b, devAddr, 50, 1))
 	if err := r.issue(t0+10, a); !errors.Is(err, ErrEpochOpen) {
 		t.Fatalf("issued before the epoch closed: %v", err)
 	}
@@ -180,22 +215,22 @@ func TestCeilingBindsPerRequestAndUnpaidBudgetIsNotMintedOrCarried(t *testing.T)
 	r := newRig(t, netDev) // ceiling 0.01 AI
 	r.anchor(devAddr)
 	a := r.settle(1)
-	r.must(r.attest(t0+5, a, devAddr, 100, 7))
+	r.must(r.attest(t0+5, a, devAddr, 100, 1))
 	r.must(r.issue(r.epochEnd(0, 0), a))
 	g := r.record(a).Record.Gross
-	if g.Uint64() != 7*10_000_000_000_000_000 {
+	if g.Uint64() != 10_000_000_000_000_000 {
 		t.Fatalf("ceiling x requests, got %v", g.Dec())
 	}
 	// Epoch 1 has the SAME budget: nothing carried from epoch 0's unpaid remainder.
 	b := r.settle(2)
-	r.must(r.attest(r.epochEnd(0, 0)+5, b, devAddr, 100, 7))
+	r.must(r.attest(r.epochEnd(0, 0)+5, b, devAddr, 100, 1))
 	r.must(r.issue(r.epochEnd(0, 1), b))
 	rb := r.record(b).Record
 	ba := r.record(a).Record.EpochBudget
 	if rb.Epoch != 1 || !rb.EpochBudget.Eq(&ba) || !rb.CumulativeAfter.Eq(&rb.Gross) {
 		t.Fatalf("carry or shared cumulative: %+v", rb)
 	}
-	if e, _ := r.em.Era(); e.Cumulative.Uint64() != 14*10_000_000_000_000_000 {
+	if e, _ := r.em.Era(); e.Cumulative.Uint64() != 2*10_000_000_000_000_000 {
 		t.Fatalf("era total %v", e.Cumulative.Dec())
 	}
 }
@@ -232,10 +267,10 @@ func TestAttestRefusals(t *testing.T) {
 	if err := r.attest(t0, common.Hash{0xBB}, devAddr, 50, 1); !errors.Is(err, ErrTaskNotSettled) {
 		t.Fatalf("unsettled: %v", err)
 	}
-	if err := r.do(t0, r.sub, OpAttest, AttestPayload(r.settle(2), devAddr, common.Address{}, common.Address{}, 50, 1)); !errors.Is(err, ErrEmissionAuth) {
+	if err := r.do(t0, r.sub, OpAttest, AttestPayload(r.settle(2), devAddr, 50)); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("submitter attested: %v", err)
 	}
-	for name, c := range map[string][2]uint64{"zero quality": {0, 1}, "quality>100": {101, 1}, "zero requests": {50, 0}} {
+	for name, c := range map[string][2]uint64{"zero quality": {0, 1}, "quality>100": {101, 1}} {
 		if err := r.attest(t0, r.settle(3), devAddr, uint8(c[0]), c[1]); err == nil {
 			t.Fatalf("%s registered", name)
 		}
@@ -537,8 +572,15 @@ func TestDevnetSupersedeVoidsOldRecordsAndPendingClaims(t *testing.T) {
 	if _, err := r.em.RecordMessage(r.em.ClaimOf(a)); !errors.Is(err, ErrRecordVoid) {
 		t.Fatal("void record still has a message")
 	}
-	if err := r.issue(r.epochEnd(0, 0), b); !errors.Is(err, ErrRecordVoid) {
-		t.Fatalf("claim of the old generation issued: %v", err)
+	// A claim of the old generation is voided cleanly: the op lands, nothing is
+	// issued, and the claim cannot issue again.
+	seq := mustEra(r).Seq
+	r.must(r.issue(r.epochEnd(0, 0), b))
+	if mustEra(r).Seq != seq {
+		t.Fatal("voided claim moved the ledger")
+	}
+	if err := r.issue(r.epochEnd(0, 0), b); !errors.Is(err, ErrClaimVoided) {
+		t.Fatalf("voided claim issued twice: %v", err)
 	}
 	// A claim of the old generation stays spent: a reset cannot re-mint the work.
 	if err := r.attest(r.epochEnd(0, 0)+1, a, devAddr, 100, 1); !errors.Is(err, ErrClaimSpent) {
@@ -592,7 +634,7 @@ func TestRestartPersistence(t *testing.T) {
 	if err != nil || len(m.Payload) != poai.RecordSize {
 		t.Fatalf("message %v", err)
 	}
-	if err := em2.Init(r.gov.id, p); !errors.Is(err, ErrEmissionInit) {
+	if err := em2.Init(r.gov.id, p, 1); !errors.Is(err, ErrEmissionInit) {
 		t.Fatal("re-init allowed")
 	}
 }
@@ -633,7 +675,7 @@ func FuzzParseOp(f *testing.F) {
 func FuzzApply(f *testing.F) {
 	st := NewMemState()
 	em := NewEmission(st, netDev, ids.ID{9})
-	_ = em.Init(common.Hash{1}, poai.Default(t0))
+	_ = em.Init(common.Hash{1}, poai.Default(t0), 1)
 	f.Add([]byte{OpAttest, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		before := em.Root()
@@ -763,4 +805,12 @@ func TestChainsReplayingTheSameEpochShareItsBudget(t *testing.T) {
 	if c := r.em.epochCum(0, 0); c.Cmp(&budget) > 0 {
 		t.Fatal("epoch cumulative passed its budget")
 	}
+}
+
+func mustEra(r *rig) EraState {
+	e, err := r.em.Era()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return e
 }

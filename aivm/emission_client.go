@@ -12,9 +12,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
 	"github.com/luxfi/geth/common"
+	"github.com/luxfi/ids"
 	"github.com/luxfi/precompile/poai"
 )
 
@@ -61,12 +63,12 @@ func (c *EmissionClient) Nonce(ctx context.Context, key common.Hash) (uint64, er
 
 // SubmitAnchor signs and queues a GenesisEmissionAnchor. sk must hold the
 // governor or submitter role on the A-chain.
-func (c *EmissionClient) SubmitAnchor(ctx context.Context, sk *mldsa65.PrivateKey, pub []byte, a *poai.Anchor) error {
+func (c *EmissionClient) SubmitAnchor(ctx context.Context, chainID ids.ID, sk *mldsa65.PrivateKey, pub []byte, a *poai.Anchor) error {
 	nonce, err := c.Nonce(ctx, KeyID(pub))
 	if err != nil {
 		return err
 	}
-	op, err := SignOp(sk, pub, c.NetworkID, OpSubmitAnchor, nonce, AnchorPayload(a))
+	op, err := SignOp(sk, pub, c.NetworkID, chainID, OpSubmitAnchor, nonce, uint64(time.Now().Add(10*time.Minute).Unix()), AnchorPayload(a))
 	if err != nil {
 		return err
 	}

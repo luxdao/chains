@@ -205,7 +205,7 @@ func (s *emissionService) write(kinds ...uint8) http.Handler {
 			reply(w, nil, err)
 			return
 		}
-		reply(w, map[string]string{"queued": common.BytesToHash(opDigest(s.vm.networkID, op.Kind, op.Nonce, op.Payload)).Hex()}, nil)
+		reply(w, map[string]string{"queued": common.BytesToHash(opDigest(s.vm.networkID, s.vm.chainID, op.Kind, op.Nonce, op.Expiry, op.Payload)).Hex()}, nil)
 	})
 }
 
