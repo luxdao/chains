@@ -77,6 +77,7 @@ var (
 	ErrNoPayout          = errors.New("poai: claim earns nothing this epoch")
 	ErrReplayOrder       = errors.New("poai: replay epochs are strictly sequential, once each")
 	ErrReplayClosed      = errors.New("poai: chain is anchored; no back-dated attestation")
+	ErrEpochReplayed     = errors.New("poai: epoch is replayed and closed to live work")
 	ErrReplayFuture      = errors.New("poai: replay epoch has not closed")
 	ErrAnchorMismatch    = errors.New("poai: anchor cumulative differs from the attested replay")
 	ErrNoAnchor          = errors.New("poai: destination chain has no anchor")
@@ -140,6 +141,7 @@ const (
 	mSeq
 	mEra
 	mParamsEpoch
+	mReplaySpan // epochs 0..span-1 of era 0 are replayed and closed to live work
 )
 
 // Emission is a handle on the ledger. It carries no state of its own.
@@ -668,7 +670,14 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 	if !isSet(e.st.GetState(slotHash(nsEmitAllow, u64h(a.ChainID)))) {
 		return ErrChainNotAllowed
 	}
-	if err := a.Admissible(); err != nil {
+	// The anchor names exactly the epochs and the sum the chain replayed. A
+	// supersede can neither shrink the replayed span nor change the supply.
+	n, sum := e.replay(a.ChainID)
+	if !sum.Eq(&a.Cumulative) || a.ReplayEpochs != n {
+		return ErrAnchorMismatch
+	}
+	info := e.eraInfo(0)
+	if err := a.Admissible(uint32(info.epochs)); err != nil {
 		return err
 	}
 	if a.Era != 0 {
@@ -681,9 +690,6 @@ func (e *Emission) submitAnchor(p []byte, supersede bool) error {
 		return ErrAnchorUnknown
 	case !supersede && old != nil:
 		return ErrAnchorExists
-	}
-	if _, sum := e.replay(a.ChainID); !sum.Eq(&a.Cumulative) {
-		return ErrAnchorMismatch
 	}
 	putBlob(e.st, nsEmitAnchor, key, a.Marshal())
 	e.st.SetState(slotHash(nsEmitGen, key), u64h(e.generation(a.ChainID)+1))
@@ -738,6 +744,9 @@ func (e *Emission) replayEpoch(ts uint64, b []byte) error {
 	if requests == 0 || work == 0 || work > uint64(requests)*100 {
 		return ErrNoPayout
 	}
+	if e.epochWork(0, epoch) != 0 {
+		return ErrEpochReplayed // live work already registered there
+	}
 	p := e.params()
 	budget := poai.EpochBudget(0, uint32(info.epochs))
 	pay := poai.Payout(&budget, &p.Ceiling, requests, work, work)
@@ -751,8 +760,16 @@ func (e *Emission) replayEpoch(ts uint64, b []byte) error {
 	if c := poai.EraCap(0); era.Gt(&c) {
 		return ErrEraCapExhausted
 	}
+	// Chains replay into the same epochs; their sum stays under the epoch budget.
+	ecum := new(uint256.Int).Set(e.epochCum(0, epoch))
+	if _, over := ecum.AddOverflow(ecum, &pay); over || ecum.Gt(&budget) {
+		return ErrEraCapExhausted
+	}
 	newSum := new(uint256.Int).Add(sum, &pay)
-	e.setEpoch(0, epoch, work, &pay)
+	e.setEpoch(0, epoch, 0, ecum)
+	if uint64(epoch)+1 > e.meta64(mReplaySpan) {
+		e.setMeta64(mReplaySpan, uint64(epoch)+1)
+	}
 	e.setEraCum(0, era)
 	e.st.SetState(slotHashIdx(nsEmitReplay, u64h(chain), 0), u64h(uint64(next)+1))
 	e.st.SetState(slotHashIdx(nsEmitReplay, u64h(chain), 1), h32(newSum))
@@ -821,6 +838,9 @@ func (e *Emission) attest(ts uint64, b []byte) error {
 		return err
 	}
 	idx := e.eraInfo(k).epochOf(ts)
+	if k == 0 && uint64(idx) < e.meta64(mReplaySpan) {
+		return ErrEpochReplayed
+	}
 	work := uint64(requests) * uint64(quality)
 	total := e.epochWork(k, idx)
 	if total+work < total {
@@ -943,7 +963,7 @@ func (e *Emission) Attestation(chain uint64) (poai.AnchorAttestation, error) {
 	if err != nil {
 		return poai.AnchorAttestation{}, err
 	}
-	return poai.AnchorAttestation{ChainID: chain, Generation: uint32(gen), AnchorDigest: a.Digest(), SeqFloor: e.seqFloor(chain)}, nil
+	return poai.AnchorAttestation{ChainID: chain, Generation: uint32(gen), AnchorDigest: a.Digest(), SeqFloor: e.seqFloor(chain), Era: a.Era, ReplayEpochs: a.ReplayEpochs}, nil
 }
 
 // AnchorMessage is the unsigned warp message for a chain's AnchorAttestation.

@@ -93,11 +93,14 @@ func (r *rig) allow(chain uint64) {
 	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPayload(chain, true)))
 }
 
-func anchorFor(chain uint64, cum *uint256.Int) poai.Anchor {
+func anchorFor(chain uint64, cum *uint256.Int, replayEpochs ...uint32) poai.Anchor {
 	a := poai.Anchor{ChainID: chain, GenesisHash: [32]byte{1}, StateRoot: [32]byte{2}, ClaimsRoot: [32]byte{3},
 		ReplayLedger: [32]byte{4}, SupplyTable: [32]byte{5}}
 	if cum != nil {
 		a.Cumulative.Set(cum)
+	}
+	if len(replayEpochs) > 0 {
+		a.ReplayEpochs = replayEpochs[0]
 	}
 	return a
 }
@@ -395,11 +398,11 @@ func TestReplayInOrderThenAnchorMustEqualTheSum(t *testing.T) {
 		t.Fatal("replay not charged to era 0")
 	}
 	short := new(uint256.Int).Sub(sum, uint256.NewInt(1))
-	bad := anchorFor(devAddr, short)
+	bad := anchorFor(devAddr, short, 3)
 	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&bad)); !errors.Is(err, ErrAnchorMismatch) {
 		t.Fatalf("anchor sum mismatch: %v", err)
 	}
-	good := anchorFor(devAddr, sum)
+	good := anchorFor(devAddr, sum, 3)
 	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&good)))
 	if e, _ := r.em.Era(); !e.Cumulative.Eq(sum) {
 		t.Fatal("anchor re-added the replay to the era total")
@@ -569,7 +572,7 @@ func TestRestartPersistence(t *testing.T) {
 	r := newRigP(t, netDev, p)
 	r.allow(devAddr)
 	sum := replayAll(r, devAddr, p, 2)
-	a := anchorFor(devAddr, sum)
+	a := anchorFor(devAddr, sum, 2)
 	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
 	task := r.settle(1)
 	r.must(r.attest(r.epochEnd(0, 2)+1, task, devAddr, 60, 3))
@@ -681,10 +684,10 @@ func TestAgreesWithReferenceLedger(t *testing.T) {
 	r := newRigP(t, netDev, p)
 	r.allow(devAddr)
 	sum := replayAll(r, devAddr, p, 2)
-	a := anchorFor(devAddr, sum)
+	a := anchorFor(devAddr, sum, 2)
 	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
 	model := poai.NewLedger()
-	if err := model.Seed(&a); err != nil {
+	if err := model.Seed(&a, p.EraEpochs); err != nil {
 		t.Fatal(err)
 	}
 	var tasks []common.Hash
@@ -706,5 +709,58 @@ func TestAgreesWithReferenceLedger(t *testing.T) {
 	c := model.Cumulative(0, 2)
 	if got := r.record(tasks[4]).Record.CumulativeAfter; !got.Eq(&c) {
 		t.Fatal("epoch cumulative disagrees with the model")
+	}
+}
+
+func TestReplayedEpochsAreClosedAndAnchorNamesTheSpan(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allow(devAddr)
+	sum := replayAll(r, devAddr, p, 2)
+	// the anchor must name exactly the epochs replayed
+	for _, n := range []uint32{0, 1, 3} {
+		bad := anchorFor(devAddr, sum, n)
+		if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&bad)); !errors.Is(err, ErrAnchorMismatch) {
+			t.Fatalf("span %d: %v", n, err)
+		}
+	}
+	a := anchorFor(devAddr, sum, 2)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+	at, _ := r.em.Attestation(devAddr)
+	if at.Era != 0 || at.ReplayEpochs != 2 || len(at.Marshal()) != poai.AnchorAttestationSize {
+		t.Fatalf("attestation %+v", at)
+	}
+	// Live work cannot register into a replayed epoch, whatever the block time claims.
+	r.anchor(77)
+	if err := r.attest(t0+1, r.settle(1), devAddr, 100, 1); !errors.Is(err, ErrEpochReplayed) {
+		t.Fatalf("live work into a replayed epoch: %v", err)
+	}
+	// A superseding anchor cannot shrink the replayed span.
+	shrunk := anchorFor(devAddr, sum, 1)
+	if err := r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&shrunk)); !errors.Is(err, ErrAnchorMismatch) {
+		t.Fatalf("shrinking span: %v", err)
+	}
+	// An anchor claiming more replayed epochs than the era has is inadmissible.
+	over := anchorFor(5, nil, uint32(p.EraEpochs)+1)
+	r.allow(5)
+	if err := r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&over)); err == nil {
+		t.Fatal("span beyond the era accepted")
+	}
+}
+
+func TestChainsReplayingTheSameEpochShareItsBudget(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allow(devAddr)
+	r.allow(96369)
+	budget := poai.EpochBudget(0, p.EraEpochs)
+	// the first chain's replay of epoch 0 already takes the whole budget
+	r.must(r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(devAddr, 0, uint32(big), big*100)))
+	err := r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(96369, 0, uint32(big), big*100))
+	if !errors.Is(err, ErrEraCapExhausted) {
+		t.Fatalf("second chain over the epoch budget: %v", err)
+	}
+	if c := r.em.epochCum(0, 0); c.Cmp(&budget) > 0 {
+		t.Fatal("epoch cumulative passed its budget")
 	}
 }
