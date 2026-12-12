@@ -425,7 +425,10 @@ func (e *Emission) AttesterHandoffMessage(chain, gen uint64) (*warp.Message, err
 	if err := h.Validate(); err != nil {
 		return nil, err
 	}
-	return e.message(h.Marshal())
+	// The set it replaces signs it, and the message says so: SourceGeneration is
+	// gen-1. A destination that is behind needs each handoff in turn, signed by
+	// the set of that generation, so those sets' keys must outlive the rotation.
+	return e.messageSignedBy(HandoffSigner(gen), h.Marshal())
 }
 
 func (e *Emission) ready() error {
@@ -1329,8 +1332,23 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 
 // ---- warp messages ---------------------------------------------------------
 
+// message is the unsigned warp message for payload. Its SourceGeneration is the
+// attester generation that must sign it, and a destination accepts an envelope
+// only when that equals the generation it has pinned, so it is stamped here
+// rather than left to the signer: the current generation for everything the
+// current set signs, and the previous one for a handoff (see
+// AttesterHandoffMessage).
 func (e *Emission) message(payload []byte) (*warp.Message, error) {
-	return warp.NewMessage(e.netID, e.chainID, payload)
+	return e.messageSignedBy(e.meta64(mAttGen), payload)
+}
+
+func (e *Emission) messageSignedBy(gen uint64, payload []byte) (*warp.Message, error) {
+	m, err := warp.NewMessage(e.netID, e.chainID, payload)
+	if err != nil {
+		return nil, err
+	}
+	m.SourceGeneration = gen
+	return m, nil
 }
 
 // RecordMessage is the unsigned warp message for an issued, unvoided record:
