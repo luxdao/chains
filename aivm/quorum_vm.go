@@ -31,12 +31,14 @@ package aivm
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"github.com/holiman/uint256"
 	"github.com/luxfi/database"
 	"github.com/luxfi/database/versiondb"
 	"github.com/luxfi/geth/common"
 	"github.com/luxfi/precompile/poai"
+	"time"
 )
 
 // dbState adapts a luxfi/database.Database (or any KeyValueReaderWriter) to the
@@ -194,7 +196,7 @@ func (vm *VM) replay(st QuorumState, lg QuorumLedger, recorded []CIntent, ops []
 			return common.Hash{}, fmt.Errorf("aivm: emission op: %w", err)
 		}
 	}
-	return foldEmissionRoot(st, vm.settle(st, lg, height)), nil
+	return foldEmissionRoot(st, vm.settle(st, lg, height, ts)), nil
 }
 
 // pick chooses, from the buffered committed intents, the ones that import
@@ -213,23 +215,51 @@ func (vm *VM) pick(st QuorumState, lg QuorumLedger, height, ts uint64) ([]CInten
 	}
 	em := NewEmission(st, vm.networkID, vm.chainID)
 	ops := make([][]byte, 0, len(vm.pendingEmission))
+	live := vm.pendingEmission[:0]
 	for _, op := range vm.pendingEmission {
-		if err := em.Apply(ts, op); err == nil {
+		err := em.Apply(ts, op)
+		switch {
+		case err == nil:
 			ops = append(ops, op)
+			live = append(live, op) // dropped when its block is accepted
+		case errors.Is(err, ErrEmissionNonce):
+			live = append(live, op) // an earlier nonce may still land
 		}
+		// anything else failed on its merits: it is dropped, never retried
 	}
-	return carried, ops, foldEmissionRoot(st, vm.settle(st, lg, height))
+	vm.pendingEmission = live
+	return carried, ops, foldEmissionRoot(st, vm.settle(st, lg, height, ts))
 }
 
 // EnqueueEmissionOp buffers a signed ledger operation. Like a committed
 // intent it changes nothing until a block carries it under consensus.
-func (vm *VM) EnqueueEmissionOp(op []byte) error {
-	if len(op) > MaxOpSize {
-		return ErrEmissionOp
+func (vm *VM) EnqueueEmissionOp(raw []byte) error {
+	op, err := ParseOp(raw)
+	if err != nil {
+		return err
+	}
+	// Signature first, outside the lock and before anything is kept: an op that
+	// does not verify costs the node one check, once, and is never buffered.
+	if err := op.VerifySignature(vm.networkID, vm.chainID); err != nil {
+		return err
 	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
-	vm.pendingEmission = append(vm.pendingEmission, append([]byte(nil), op...))
+	if vm.qstate == nil {
+		return ErrEmissionUninit
+	}
+	if len(vm.pendingEmission) >= MaxPendingEmission {
+		return ErrEmissionQueueFull
+	}
+	if op.Expiry < uint64(time.Now().Unix()) {
+		return ErrEmissionExpired
+	}
+	// A stale nonce can never apply again; a future one may yet, once the
+	// earlier ones land, so it is kept (bounded by the cap).
+	if op.Nonce < NewEmission(vm.qstate, vm.networkID, vm.chainID).Nonce(KeyID(op.Pub)) {
+		return ErrEmissionNonce
+	}
+	vm.pendingEmission = append(vm.pendingEmission, append([]byte(nil), raw...))
 	return nil
 }
 
@@ -253,9 +283,9 @@ outer:
 
 // SeedEmission initialises the emission ledger at genesis, outside consensus,
 // exactly as Seed does for engine balances.
-func (vm *VM) SeedEmission(governor common.Hash, p poai.Params) error {
+func (vm *VM) SeedEmission(governor common.Hash, p poai.Params, threshold uint32) error {
 	return vm.Seed(func(st QuorumState, _ QuorumLedger) error {
-		return NewEmission(st, vm.networkID, vm.chainID).Init(governor, p)
+		return NewEmission(st, vm.networkID, vm.chainID).Init(governor, p, threshold)
 	})
 }
 
@@ -277,8 +307,8 @@ func (vm *VM) Emission() *Emission {
 //
 // It is a function of the state and the height alone, so it needs nothing
 // recorded in the block — the receipt root is what checks it.
-func (vm *VM) settle(st QuorumState, lg QuorumLedger, height uint64) common.Hash {
-	vm.quorum.SettleDue(st, lg, height)
+func (vm *VM) settle(st QuorumState, lg QuorumLedger, height, ts uint64) common.Hash {
+	vm.quorum.SettleDue(st, lg, height, ts)
 	return vm.quorum.ReceiptRoot(st)
 }
 

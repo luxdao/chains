@@ -162,11 +162,11 @@ func TestASecondSettlePassAtTheSameHeightChangesNothing(t *testing.T) {
 	}
 
 	total := lg.Total().String()
-	first := e.SettleDue(st, lg, 62)
+	first := e.SettleDue(st, lg, 62, 0)
 	root := e.ReceiptRoot(st)
 	paid := lg.Total().String()
 
-	second := e.SettleDue(st, lg, 62)
+	second := e.SettleDue(st, lg, 62, 0)
 	require.Equal(uint32(1), first, "the due task should have been settled once")
 	require.Equal(uint32(0), second, "a settled task must not be settled again")
 	require.Equal(root, e.ReceiptRoot(st), "a second pass moved the receipt root")

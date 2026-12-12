@@ -82,7 +82,7 @@ func dropLive(st QuorumState, i uint32) {
 // A task that cannot settle is dropped from the live array rather than retried
 // forever. Its escrow is unchanged by the failure, and leaving it in place would
 // mean every later block re-attempts the same refusal.
-func (e *Engine) SettleDue(st QuorumState, lg QuorumLedger, height uint64) uint32 {
+func (e *Engine) SettleDue(st QuorumState, lg QuorumLedger, height, ts uint64) uint32 {
 	var settled uint32
 	for i := uint32(0); i < liveCount(st); {
 		id := liveAt(st, i)
@@ -99,6 +99,7 @@ func (e *Engine) SettleDue(st QuorumState, lg QuorumLedger, height uint64) uint3
 			i++
 		default:
 			if _, err := e.Settle(st, lg, id, height); err == nil {
+				st.SetState(slotHash(nsTaskTime, id), h32(uint256.NewInt(ts)))
 				settled++
 			}
 			dropLive(st, i)
