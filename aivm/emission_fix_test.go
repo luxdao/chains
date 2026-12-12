@@ -335,37 +335,125 @@ func TestHandoffMessageIsWhatTheDestinationValidates(t *testing.T) {
 	}
 }
 
-// The largest signed envelopes fit a destination's 128 KiB cap: a handoff of a
-// full 31-key set with its quorum of ML-DSA signatures, and a record with the
-// quorum of a full set.
+// signEnvelope has the keys of set at idx sign msg and returns the encoded
+// envelope, in the cert-set lane layout a destination verifies:
+// [2]index | ML-DSA-65 signature per signer, indices strictly increasing.
+func signEnvelope(t *testing.T, msg *warp.Message, sks []*mldsa65.PrivateKey, idx []int) []byte {
+	t.Helper()
+	d := msg.ID()
+	var set []byte
+	for k, i := range idx {
+		sig, err := mldsa65.Sign(sks[k], warp.MLDSASigningBytes(d), nil, false)
+		require.NoError(t, err)
+		set = append(set, byte(i>>8), byte(i))
+		set = append(set, sig...)
+	}
+	e, err := warp.NewEnvelope(msg, warp.BitSetSignature{}, nil, set)
+	require.NoError(t, err)
+	b, err := e.Bytes()
+	require.NoError(t, err)
+	return b
+}
+
+// openAsDestination is what a destination pinned at generation pin with the
+// given keys does to an envelope: parse, require the source chain, network and
+// generation, and count distinct pinned signers over the message id.
+func openAsDestination(t *testing.T, env []byte, net uint32, aChain ids.ID, pin uint64, keys [][]byte, thr int) ([]byte, error) {
+	e, err := warp.ParseEnvelope(env)
+	if err != nil {
+		return nil, err
+	}
+	m := &e.Message
+	if m.NetworkID != net || m.SourceChainID != aChain || m.SourceGeneration != pin {
+		return nil, errors.New("wrong network, chain or generation")
+	}
+	set, next, n := e.MLDSACertSet, 0, 0
+	const entry = 2 + mldsa65.SignatureSize
+	d := m.ID()
+	for off := 0; off+entry <= len(set); off += entry {
+		i := int(set[off])<<8 | int(set[off+1])
+		if i < next || i >= len(keys) {
+			return nil, errors.New("bad signer index")
+		}
+		next = i + 1
+		var pk mldsa65.PublicKey
+		if err := pk.UnmarshalBinary(keys[i]); err != nil || !mldsa65.Verify(&pk, warp.MLDSASigningBytes(d), nil, set[off+2:off+entry]) {
+			return nil, errors.New("bad signature")
+		}
+		n++
+	}
+	if n < thr {
+		return nil, errors.New("below the pinned threshold")
+	}
+	return m.Payload, nil
+}
+
+// The served handoff, signed by the generation it replaces, opens under that
+// generation's pin and not under any other; a record does the same under the
+// current generation.
+func TestServedMessagesCarryTheSigningGeneration(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	k := newActor(t, 0x71)
+	for _, a := range []actor{r.att, r.a2, r.a3} {
+		r.must(r.do(t0, a, OpSetRole, AttesterAddPayload(k.pub)))
+	}
+	m, err := r.em.AttesterHandoffMessage(devAddr, 2)
+	require.NoError(t, err)
+	require.Equal(t, uint64(1), m.SourceGeneration)
+	// Generation 1 is {att, a2, a3, a4}, quorum 3.
+	g1 := [][]byte{r.att.pub, r.a2.pub, r.a3.pub, r.a4.pub}
+	env := signEnvelope(t, m, []*mldsa65.PrivateKey{r.att.sk, r.a2.sk, r.a3.sk}, []int{0, 1, 2})
+	payload, err := openAsDestination(t, env, netDev, r.em.chainID, 1, g1, 3)
+	require.NoError(t, err)
+	h, err := poai.UnmarshalHandoff(payload)
+	require.NoError(t, err)
+	require.NoError(t, h.Validate())
+	require.Equal(t, uint64(2), h.Generation)
+	// Not under a destination already at generation 2, nor with a quorum short.
+	_, err = openAsDestination(t, env, netDev, r.em.chainID, 2, g1, 3)
+	require.Error(t, err)
+	short := signEnvelope(t, m, []*mldsa65.PrivateKey{r.att.sk, r.a2.sk}, []int{0, 1})
+	_, err = openAsDestination(t, short, netDev, r.em.chainID, 1, g1, 3)
+	require.Error(t, err)
+	// Everything else the ledger serves is stamped with the current generation (2).
+	pm, err := r.em.ParamsMessage()
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), pm.SourceGeneration)
+}
+
+// The largest signed envelopes, really encoded, fit a destination's 128 KiB
+// transaction cap: a handoff of a full 31-key set with its 21-signature quorum.
 func TestWorstCaseEnvelopesFitTheCap(t *testing.T) {
 	const cap = 128 << 10
-	const entry = 2 + mldsa65.SignatureSize // cert-set entry: index + signature
 	keys := make([][]byte, MaxAttesterSet)
+	sks := make([]*mldsa65.PrivateKey, QuorumOf(MaxAttesterSet))
 	for i := range keys {
-		keys[i] = bytes.Repeat([]byte{byte(i + 1)}, poai.MLDSA65PublicKeySize)
+		pk, sk, err := mldsa65.NewKeyFromSeed(bytes.Repeat([]byte{byte(i + 1)}, 32))
+		require.NoError(t, err)
+		keys[i], _ = pk.MarshalBinary()
+		if i < len(sks) {
+			sks[i] = sk
+		}
 	}
-	thr := QuorumOf(MaxAttesterSet)
-	h := poai.AttesterHandoff{ChainID: ^uint64(0), Generation: ^uint64(0), Threshold: uint32(thr), KeyEra: ^uint64(0), Attesters: keys}
-	if err := h.Validate(); err != nil {
-		t.Fatal(err)
+	idx := make([]int, len(sks))
+	for i := range idx {
+		idx[i] = i
 	}
+	h := poai.AttesterHandoff{ChainID: ^uint64(0), Generation: ^uint64(0), Threshold: uint32(len(sks)), KeyEra: ^uint64(0), Attesters: keys}
+	require.NoError(t, h.Validate())
 	hm, err := warp.NewMessage(^uint32(0), ids.ID{0xFF}, h.Marshal())
 	require.NoError(t, err)
-	if n := len(hm.Bytes()) + int(thr)*entry; n > cap-512 { // envelope framing needs under 512 bytes
-		t.Fatalf("handoff envelope %d bytes against %d", n, cap)
-	}
-	rec := poai.Record{}
-	rm, err := warp.NewMessage(^uint32(0), ids.ID{0xFF}, rec.Marshal())
+	hm.SourceGeneration, hm.SourceKeyEraID = ^uint64(0), ^uint64(0)
+	env := signEnvelope(t, hm, sks, idx)
+	t.Logf("31-key handoff envelope: %d bytes of %d (slack %d)", len(env), cap, cap-len(env))
+	require.LessOrEqual(t, len(env), cap)
+	rm, err := warp.NewMessage(^uint32(0), ids.ID{0xFF}, (&poai.Record{}).Marshal())
 	require.NoError(t, err)
-	if n := len(rm.Bytes()) + int(thr)*entry; n > cap {
-		t.Fatalf("mint envelope %d bytes against %d", n, cap)
-	}
-	// One more key would not fit: the cap on the set is what keeps it so.
-	over := MaxAttesterSet + 1
-	if 35+over*poai.MLDSA65PublicKeySize+int(QuorumOf(uint64(over)))*entry+len(hm.Bytes())-len(h.Marshal()) <= cap-512 {
-		t.Log("a 32-key set would also fit; the cap is conservative")
-	}
+	rm.SourceGeneration = ^uint64(0)
+	renv := signEnvelope(t, rm, sks, idx)
+	t.Logf("mint envelope under a 31-key set: %d bytes", len(renv))
+	require.LessOrEqual(t, len(renv), cap)
 }
 
 func TestHandoffIsServedFromCacheOutsideTheLock(t *testing.T) {
