@@ -218,7 +218,7 @@ func TestCeilingBindsPerRequestAndUnpaidBudgetIsNotMintedOrCarried(t *testing.T)
 	r.must(r.attest(t0+5, a, devAddr, 100, 1))
 	r.must(r.issue(r.epochEnd(0, 0), a))
 	g := r.record(a).Record.Gross
-	if g.Uint64() != 10_000_000_000_000_000 {
+	if g.Uint64() != 1_000_000_000_000_000_000 {
 		t.Fatalf("ceiling x requests, got %v", g.Dec())
 	}
 	// Epoch 1 has the SAME budget: nothing carried from epoch 0's unpaid remainder.
@@ -230,7 +230,7 @@ func TestCeilingBindsPerRequestAndUnpaidBudgetIsNotMintedOrCarried(t *testing.T)
 	if rb.Epoch != 1 || !rb.EpochBudget.Eq(&ba) || !rb.CumulativeAfter.Eq(&rb.Gross) {
 		t.Fatalf("carry or shared cumulative: %+v", rb)
 	}
-	if e, _ := r.em.Era(); e.Cumulative.Uint64() != 2*10_000_000_000_000_000 {
+	if e, _ := r.em.Era(); e.Cumulative.Uint64() != 2*1_000_000_000_000_000_000 {
 		t.Fatalf("era total %v", e.Cumulative.Dec())
 	}
 }
@@ -320,7 +320,7 @@ func TestEraCapGuardAndNextEraRegime(t *testing.T) {
 	r.must(r.attest(era1+3, b, devAddr, 100, 1))
 	r.must(r.issue(r.em.eraInfo(1).epochEnd(0), b))
 	rb := r.record(b).Record
-	want := poai.EpochBudget(1, 48)
+	want := poai.EpochBudget(1, poai.DayEpochs)
 	if rb.Era != 1 || rb.Epoch != 0 || !rb.EpochBudget.Eq(&want) {
 		t.Fatalf("era 1 record %+v", rb)
 	}
@@ -335,33 +335,33 @@ func TestEraSecondsAndEpochsAreForwardOnly(t *testing.T) {
 	p := poai.Default(t0)
 	p.Epoch = 2
 	p.EraSeconds = 6 * 365 * 24 * 3600
-	p.EraEpochs = 96
+	p.EraEpochs = 2922
 	if err := r.do(t0, r.sub, OpUpdateParams, p.Marshal()); !errors.Is(err, ErrEmissionAuth) {
 		t.Fatalf("submitter set params: %v", err)
 	}
 	r.must(r.do(t0, r.gov, OpUpdateParams, p.Marshal()))
-	if e, _ := r.em.Era(); e.Seconds != poai.Default(t0).EraSeconds || e.Epochs != 48 {
+	if e, _ := r.em.Era(); e.Seconds != poai.Default(t0).EraSeconds || e.Epochs != poai.DayEpochs {
 		t.Fatalf("running era changed: %+v", e)
 	}
 	a := r.settle(1)
 	r.must(r.attest(t0+5, a, devAddr, 100, 1))
 	r.must(r.issue(r.epochEnd(0, 0), a))
-	if got := r.record(a).Record; got.EraEpochs != 48 || got.ParamsEpoch != 2 {
+	if got := r.record(a).Record; got.EraEpochs != poai.DayEpochs || got.ParamsEpoch != 2 {
 		t.Fatalf("era 0 epoch count moved: %+v", got)
 	}
 	// Era 1 begins at the OLD boundary with the NEW length and epoch count.
 	era1 := t0 + poai.Default(t0).EraSeconds
 	b := r.settle(2)
 	r.must(r.attest(era1, b, devAddr, 100, 1))
-	if e, _ := r.em.Era(); e.Index != 1 || e.Start != era1 || e.Seconds != p.EraSeconds || e.Epochs != 96 {
+	if e, _ := r.em.Era(); e.Index != 1 || e.Start != era1 || e.Seconds != p.EraSeconds || e.Epochs != 2922 {
 		t.Fatalf("era 1 %+v", e)
 	}
 	r.must(r.issue(r.em.eraInfo(1).epochEnd(0), b))
-	if got := r.record(b).Record; got.EraEpochs != 96 {
+	if got := r.record(b).Record; got.EraEpochs != 2922 {
 		t.Fatalf("era 1 epochs %d", got.EraEpochs)
 	}
-	// Epoch boundaries come from the snapshot: epoch 95 is the last and ends the era.
-	if i := r.em.eraInfo(1); i.epochEnd(95) != i.start+i.seconds || i.epochOf(i.start+i.seconds-1) != 95 {
+	// Epoch boundaries come from the snapshot: epoch 2921 is the last and ends the era.
+	if i := r.em.eraInfo(1); i.epochEnd(2921) != i.start+i.seconds || i.epochOf(i.start+i.seconds-1) != 2921 {
 		t.Fatal("epoch boundaries are not derived from the era snapshot")
 	}
 }
@@ -493,7 +493,7 @@ func TestReplayCeilingBindsWhenRequestsAreFew(t *testing.T) {
 	r := newRig(t, netDev)
 	r.allow(devAddr)
 	r.must(r.do(r.epochEnd(0, 0), r.att, OpReplay, ReplayPayload(devAddr, 0, 10, 1000)))
-	if _, s := r.em.Replay(devAddr); s.Uint64() != 10*10_000_000_000_000_000 {
+	if _, s := r.em.Replay(devAddr); s.Uint64() != 10*1_000_000_000_000_000_000 {
 		t.Fatalf("ceiling x requests, got %v", s.Dec())
 	}
 }
