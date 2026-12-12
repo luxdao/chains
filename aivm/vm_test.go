@@ -296,6 +296,7 @@ func TestVMCreateHandlers(t *testing.T) {
 		"/stats",
 		"/merkle",
 		"/poai/getParams",
+		"/poai/getHandoff",
 		"/poai/getEra",
 		"/poai/getAnchor",
 		"/poai/getRecord",

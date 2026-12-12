@@ -7,6 +7,7 @@ package aivm
 // only. Writes carry a signed Op and only enqueue it; nothing changes until a
 // block carries the op under consensus (see EnqueueEmissionOp).
 //
+//	GET  /poai/getHandoff?chain=&generation=   the signer-set handoff to that generation
 //	GET  /poai/getParams
 //	GET  /poai/getEra
 //	GET  /poai/getAnchor?chain=<uint64>
@@ -39,6 +40,7 @@ func emissionRoutes(vm *VM) map[string]http.Handler {
 	s := &emissionService{vm: vm}
 	return map[string]http.Handler{
 		"/poai/getParams":       http.HandlerFunc(s.getParams),
+		"/poai/getHandoff":      http.HandlerFunc(s.getHandoff),
 		"/poai/getEra":          http.HandlerFunc(s.getEra),
 		"/poai/getAnchor":       http.HandlerFunc(s.getAnchor),
 		"/poai/getRecord":       http.HandlerFunc(s.getRecord),
@@ -109,6 +111,27 @@ func (s *emissionService) getParams(w http.ResponseWriter, r *http.Request) {
 		"eraSeconds": p.EraSeconds, "eraEpochs": p.EraEpochs, "claimTTL": p.ClaimTTL, "genesisStart": p.GenesisStart,
 		"message": paramsMessageHex(em),
 	}, err)
+}
+
+func (s *emissionService) getHandoff(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	chain, e1 := strconv.ParseUint(r.URL.Query().Get("chain"), 10, 64)
+	gen, e2 := strconv.ParseUint(r.URL.Query().Get("generation"), 10, 64)
+	if e1 != nil || e2 != nil {
+		reply(w, nil, ErrEmissionOp)
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	m, err := em.AttesterHandoffMessage(chain, gen)
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	reply(w, map[string]any{"generation": gen, "current": em.AttesterGeneration(), "message": "0x" + hex.EncodeToString(m.Bytes())}, nil)
 }
 
 func (s *emissionService) getEra(w http.ResponseWriter, r *http.Request) {
