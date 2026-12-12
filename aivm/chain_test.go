@@ -728,7 +728,7 @@ func TestAnIntentRecordedTwiceCreatesOneTask(t *testing.T) {
 
 	// An honestly-stamped block that happens to name the same intent three times.
 	st := newOverlay(vm.qstate)
-	root, err := vm.replay(st, newStateLedger(st), []CIntent{intent, intent, intent}, 1)
+	root, err := vm.replay(st, newStateLedger(st), []CIntent{intent, intent, intent}, nil, 1, 0)
 	require.NoError(err)
 
 	blk := &Block{

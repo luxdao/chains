@@ -21,7 +21,7 @@ require (
 	github.com/luxfi/math v1.5.1
 	github.com/luxfi/metric v1.8.1
 	github.com/luxfi/oracle v1.1.3
-	github.com/luxfi/precompile v0.19.8
+	github.com/luxfi/precompile v0.19.23-0.20261212214852-ed7ee5a4c0b7
 	github.com/luxfi/relay v1.1.2
 	github.com/luxfi/runtime v1.3.1
 	github.com/luxfi/sys v0.1.0
@@ -148,7 +148,7 @@ require (
 	github.com/luxfi/mlwe v0.3.0 // indirect
 	github.com/luxfi/mock v0.1.1 // indirect
 	github.com/luxfi/p2p v1.22.1 // indirect
-	github.com/luxfi/pq v1.1.0 // indirect
+	github.com/luxfi/pq v1.1.2 // indirect
 	github.com/luxfi/proto v1.4.2 // indirect
 	github.com/luxfi/pulsar v1.9.2 // indirect
 	github.com/luxfi/resource v0.1.1 // indirect

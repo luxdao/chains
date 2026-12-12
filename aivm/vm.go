@@ -229,11 +229,12 @@ type VM struct {
 	// settlement, receipts, and the cross-chain seam). qstate is COMMITTED
 	// engine state; custody is in qledger. quorum is the stateless handle bound
 	// to the deployment's chain ids.
-	quorum         *Engine
-	qstate         QuorumState
-	qledger        QuorumLedger
-	ccv            CCommitVerifier // proves a C intent is committed before it can create a task
-	pendingIntents []CIntent       // committed intents buffered for consensus-gated import
+	quorum          *Engine
+	qstate          QuorumState
+	qledger         QuorumLedger
+	ccv             CCommitVerifier // proves a C intent is committed before it can create a task
+	pendingEmission [][]byte        // signed emission ledger ops buffered for consensus
+	pendingIntents  []CIntent       // committed intents buffered for consensus-gated import
 
 	// Attestation verifier (local nvtrust - no cloud dependency)
 	verifier *attestation.Verifier
@@ -671,13 +672,14 @@ func (vm *VM) BuildBlock(ctx context.Context) (chain.Block, error) {
 
 	height := parent.Height_ + 1
 	scratch := newOverlay(vm.qstate)
-	carried, root := vm.pick(scratch, newStateLedger(scratch), height)
+	carried, ops, root := vm.pick(scratch, newStateLedger(scratch), height, uint64(stamp.Unix()))
 
 	blk := &Block{
 		ParentID_:       parent.ID_,
 		Height_:         height,
 		Timestamp_:      stamp,
 		ImportedIntents: carried,
+		EmissionOps:     ops,
 		ReceiptRoot:     root,
 		vm:              vm,
 	}

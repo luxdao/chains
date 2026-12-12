@@ -30,10 +30,13 @@ package aivm
 // that is proposed, or checked and lost, moves no state and no value at all.
 
 import (
+	"bytes"
+	"fmt"
 	"github.com/holiman/uint256"
 	"github.com/luxfi/database"
 	"github.com/luxfi/database/versiondb"
 	"github.com/luxfi/geth/common"
+	"github.com/luxfi/precompile/poai"
 )
 
 // dbState adapts a luxfi/database.Database (or any KeyValueReaderWriter) to the
@@ -175,14 +178,23 @@ func (vm *VM) drop(carried []CIntent) {
 // decides whether the resulting state agrees.
 //
 // Caller holds vm.mu.
-func (vm *VM) replay(st QuorumState, lg QuorumLedger, recorded []CIntent, height uint64) (common.Hash, error) {
+func (vm *VM) replay(st QuorumState, lg QuorumLedger, recorded []CIntent, ops [][]byte, height, ts uint64) (common.Hash, error) {
 	for _, intent := range recorded {
 		_, err := vm.quorum.ImportCommittedIntent(st, lg, vm.ccv, intent, height)
 		if err != nil && err != ErrIntentAlreadyUsed {
 			return common.Hash{}, err
 		}
 	}
-	return vm.settle(st, lg, height), nil
+	// Emission operations apply after the engine's imports and before settlement
+	// is read, and each must succeed: a block that carries an operation the
+	// ledger refuses is invalid, not partially applied.
+	em := NewEmission(st, vm.networkID, vm.chainID)
+	for _, op := range ops {
+		if err := em.Apply(ts, op); err != nil {
+			return common.Hash{}, fmt.Errorf("aivm: emission op: %w", err)
+		}
+	}
+	return foldEmissionRoot(st, vm.settle(st, lg, height)), nil
 }
 
 // pick chooses, from the buffered committed intents, the ones that import
@@ -192,14 +204,64 @@ func (vm *VM) replay(st QuorumState, lg QuorumLedger, recorded []CIntent, height
 // is simply left out and no state changed for it.
 //
 // Caller holds vm.mu.
-func (vm *VM) pick(st QuorumState, lg QuorumLedger, height uint64) ([]CIntent, common.Hash) {
+func (vm *VM) pick(st QuorumState, lg QuorumLedger, height, ts uint64) ([]CIntent, [][]byte, common.Hash) {
 	carried := make([]CIntent, 0, len(vm.pendingIntents))
 	for _, intent := range vm.pendingIntents {
 		if _, err := vm.quorum.ImportCommittedIntent(st, lg, vm.ccv, intent, height); err == nil {
 			carried = append(carried, intent)
 		}
 	}
-	return carried, vm.settle(st, lg, height)
+	em := NewEmission(st, vm.networkID, vm.chainID)
+	ops := make([][]byte, 0, len(vm.pendingEmission))
+	for _, op := range vm.pendingEmission {
+		if err := em.Apply(ts, op); err == nil {
+			ops = append(ops, op)
+		}
+	}
+	return carried, ops, foldEmissionRoot(st, vm.settle(st, lg, height))
+}
+
+// EnqueueEmissionOp buffers a signed ledger operation. Like a committed
+// intent it changes nothing until a block carries it under consensus.
+func (vm *VM) EnqueueEmissionOp(op []byte) error {
+	if len(op) > MaxOpSize {
+		return ErrEmissionOp
+	}
+	vm.mu.Lock()
+	defer vm.mu.Unlock()
+	vm.pendingEmission = append(vm.pendingEmission, append([]byte(nil), op...))
+	return nil
+}
+
+// dropEmission forgets the operations a durable block carried. Caller holds vm.mu.
+func (vm *VM) dropEmission(carried [][]byte) {
+	if len(carried) == 0 {
+		return
+	}
+	kept := vm.pendingEmission[:0]
+outer:
+	for _, p := range vm.pendingEmission {
+		for _, c := range carried {
+			if bytes.Equal(p, c) {
+				continue outer
+			}
+		}
+		kept = append(kept, p)
+	}
+	vm.pendingEmission = kept
+}
+
+// SeedEmission initialises the emission ledger at genesis, outside consensus,
+// exactly as Seed does for engine balances.
+func (vm *VM) SeedEmission(governor common.Hash, p poai.Params) error {
+	return vm.Seed(func(st QuorumState, _ QuorumLedger) error {
+		return NewEmission(st, vm.networkID, vm.chainID).Init(governor, p)
+	})
+}
+
+// Emission is a read handle on the committed ledger.
+func (vm *VM) Emission() *Emission {
+	return NewEmission(vm.qstate, vm.networkID, vm.chainID)
 }
 
 // settle gives a verdict to every task whose reveal window has closed and

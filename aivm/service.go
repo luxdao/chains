@@ -25,7 +25,7 @@ type Service struct {
 // zkvm use.
 func Routes(vm *VM) map[string]http.Handler {
 	s := &Service{vm: vm}
-	return map[string]http.Handler{
+	routes := map[string]http.Handler{
 		"/providers":          http.HandlerFunc(s.handleProviders),
 		"/providers/register": http.HandlerFunc(s.handleRegisterProvider),
 		"/tasks":              http.HandlerFunc(s.handleTasks),
@@ -39,6 +39,10 @@ func Routes(vm *VM) map[string]http.Handler {
 		"/merkle":             http.HandlerFunc(s.handleMerkleRoot),
 		"/health":             http.HandlerFunc(s.handleHealth),
 	}
+	for p, h := range emissionRoutes(vm) {
+		routes[p] = h
+	}
+	return routes
 }
 
 // handleProviders returns all registered providers

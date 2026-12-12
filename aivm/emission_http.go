@@ -1,0 +1,211 @@
+// Copyright (C) 2019-2026, Lux Industries Inc. All rights reserved.
+// See the file LICENSE for licensing terms.
+
+package aivm
+
+// emission_http.go is the A-Chain's Proof-of-AI RPC. Reads see COMMITTED state
+// only. Writes carry a signed Op and only enqueue it; nothing changes until a
+// block carries the op under consensus (see EnqueueEmissionOp).
+//
+//	GET  /poai/getParams
+//	GET  /poai/getEra
+//	GET  /poai/getAnchor?chain=<uint64>
+//	GET  /poai/getRecord?claim=0x<32B>
+//	GET  /poai/getNonce?key=0x<32B keyId>
+//	POST /poai/submitAnchor     {"op":"0x<signed OpSubmitAnchor>"}
+//	POST /poai/supersedeAnchor  {"op":"0x<signed OpSupersedeAnchor>"}   (non-mainnet only)
+//	POST /poai/updateParams     {"op":"0x<signed OpUpdateParams>"}
+//	POST /poai/attest           {"op":"0x<signed OpAttest>"}
+//
+// The kind inside the signed op, not the route, decides what runs; a route that
+// receives an op of another kind refuses it, so the names cannot lie.
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/luxfi/geth/common"
+)
+
+func emissionRoutes(vm *VM) map[string]http.Handler {
+	s := &emissionService{vm: vm}
+	return map[string]http.Handler{
+		"/poai/getParams":       http.HandlerFunc(s.getParams),
+		"/poai/getEra":          http.HandlerFunc(s.getEra),
+		"/poai/getAnchor":       http.HandlerFunc(s.getAnchor),
+		"/poai/getRecord":       http.HandlerFunc(s.getRecord),
+		"/poai/getNonce":        http.HandlerFunc(s.getNonce),
+		"/poai/submitAnchor":    s.write(OpSubmitAnchor),
+		"/poai/supersedeAnchor": s.write(OpSupersedeAnchor),
+		"/poai/updateParams":    s.write(OpUpdateParams),
+		"/poai/attest":          s.write(OpAttest),
+	}
+}
+
+type emissionService struct{ vm *VM }
+
+func reply(w http.ResponseWriter, v any, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	json.NewEncoder(w).Encode(v)
+}
+
+func (s *emissionService) view(w http.ResponseWriter, r *http.Request) (*Emission, bool) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return nil, false
+	}
+	if s.vm.qstate == nil {
+		http.Error(w, "ledger not ready", http.StatusServiceUnavailable)
+		return nil, false
+	}
+	return s.vm.Emission(), true
+}
+
+func (s *emissionService) getParams(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	p, err := em.Params()
+	reply(w, map[string]any{
+		"epoch": p.Epoch, "rate": p.Rate.Dec(), "qualityMin": p.QualityMin,
+		"userBps": p.UserBps, "providerBps": p.ProviderBps, "burnBps": p.BurnBps,
+		"eraSeconds": p.EraSeconds, "claimTTL": p.ClaimTTL, "genesisStart": p.GenesisStart,
+		"message": paramsMessageHex(em),
+	}, err)
+}
+
+func (s *emissionService) getEra(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	e, err := em.Era()
+	reply(w, map[string]any{
+		"index": e.Index, "start": e.Start, "seconds": e.Seconds,
+		"cumulative": e.Cumulative.Dec(), "cap": e.Cap.Dec(), "seq": e.Seq,
+		"root": em.Root().Hex(),
+	}, err)
+}
+
+func (s *emissionService) getAnchor(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	chain, err := strconv.ParseUint(r.URL.Query().Get("chain"), 10, 64)
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	a, gen, err := em.Anchor(chain)
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	msg, err := em.AnchorMessage(chain)
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	reply(w, map[string]any{
+		"anchor": "0x" + hex.EncodeToString(a.Marshal()), "generation": gen,
+		"seqFloor": em.seqFloor(chain),
+		"digest":   common.Hash(a.Digest()).Hex(), "message": "0x" + hex.EncodeToString(msg.Bytes()),
+	}, nil)
+}
+
+func (s *emissionService) getRecord(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	claim, err := hex.DecodeString(strings.TrimPrefix(r.URL.Query().Get("claim"), "0x"))
+	if err != nil || len(claim) != 32 {
+		reply(w, nil, ErrEmissionOp)
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	ir, err := em.Record([32]byte(claim))
+	if err != nil {
+		reply(w, nil, err)
+		return
+	}
+	out := map[string]any{
+		"record": "0x" + hex.EncodeToString(ir.Record.Marshal()),
+		"void":   ir.Void, "digest": common.Hash(ir.Record.Digest()).Hex(),
+	}
+	if msg, err := em.RecordMessage([32]byte(claim)); err == nil {
+		out["message"] = "0x" + hex.EncodeToString(msg.Bytes())
+	}
+	reply(w, out, nil)
+}
+
+func (s *emissionService) getNonce(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	k, err := hex.DecodeString(strings.TrimPrefix(r.URL.Query().Get("key"), "0x"))
+	if err != nil || len(k) != 32 {
+		reply(w, nil, ErrEmissionOp)
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	reply(w, map[string]uint64{"nonce": em.Nonce(common.BytesToHash(k))}, nil)
+}
+
+func (s *emissionService) write(kind uint8) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Op string `json:"op"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*MaxOpSize)).Decode(&req); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		raw, err := hex.DecodeString(strings.TrimPrefix(req.Op, "0x"))
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		op, err := ParseOp(raw)
+		if err != nil || op.Kind != kind {
+			reply(w, nil, ErrEmissionOp)
+			return
+		}
+		if err := s.vm.EnqueueEmissionOp(raw); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, map[string]string{"queued": common.BytesToHash(opDigest(s.vm.networkID, op.Kind, op.Nonce, op.Payload)).Hex()}, nil)
+	})
+}
+
+func paramsMessageHex(em *Emission) string {
+	m, err := em.ParamsMessage()
+	if err != nil {
+		return ""
+	}
+	return "0x" + hex.EncodeToString(m.Bytes())
+}

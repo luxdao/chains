@@ -97,6 +97,12 @@ type Block struct {
 	// every validator reaches identical engine state.
 	ImportedIntents []CIntent `json:"importedIntents,omitempty"`
 
+	// EmissionOps are the signed Proof-of-AI ledger operations this block
+	// applied (anchors, params, roles, attestations). Re-run by every validator;
+	// the emission ledger root is folded into ReceiptRoot, so a disagreement
+	// is a root mismatch.
+	EmissionOps [][]byte `json:"emissionOps,omitempty"`
+
 	// ReceiptRoot is the engine's committed receipt_root as of this block — the
 	// single commitment the A->C boundary exports.
 	ReceiptRoot common.Hash `json:"receiptRoot"`
@@ -273,11 +279,11 @@ func (blk *Block) check() error {
 	st := newOverlay(vm.qstate)
 	lg := newStateLedger(st)
 	for _, a := range above {
-		if _, err := vm.replay(st, lg, a.ImportedIntents, a.Height_); err != nil {
+		if _, err := vm.replay(st, lg, a.ImportedIntents, a.EmissionOps, a.Height_, a.stamp()); err != nil {
 			return fmt.Errorf("aivm: ancestor %s: %w", a.ID_, err)
 		}
 	}
-	root, err := vm.replay(st, lg, blk.ImportedIntents, blk.Height_)
+	root, err := vm.replay(st, lg, blk.ImportedIntents, blk.EmissionOps, blk.Height_, blk.stamp())
 	if err != nil {
 		return err
 	}
@@ -334,6 +340,7 @@ func (blk *Block) Accept(ctx context.Context) error {
 	delete(vm.flight, blk.ID_)
 	vm.prune()
 	vm.drop(blk.ImportedIntents)
+	vm.dropEmission(blk.EmissionOps)
 	return nil
 }
 
@@ -342,7 +349,7 @@ func (blk *Block) Accept(ctx context.Context) error {
 func (blk *Block) commit() error {
 	vm := blk.vm
 	staged := NewDBState(vm.view)
-	root, err := vm.replay(staged, newStateLedger(staged), blk.ImportedIntents, blk.Height_)
+	root, err := vm.replay(staged, newStateLedger(staged), blk.ImportedIntents, blk.EmissionOps, blk.Height_, blk.stamp())
 	if err != nil {
 		return err
 	}
@@ -450,3 +457,7 @@ func (vm *VM) prune() {
 		}
 	}
 }
+
+// stamp is the block's chain time in unix seconds, the clock the emission
+// ledger's eras run on.
+func (blk *Block) stamp() uint64 { return uint64(blk.Timestamp_.Unix()) }
