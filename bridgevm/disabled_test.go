@@ -26,7 +26,16 @@ func TestNoLimitsRefusesEveryWrite(t *testing.T) {
 			_, err := vm.RegisterValidator(&RegisterValidatorInput{NodeID: "NodeID-111111111111111111116DBWJs"})
 			return err
 		},
-		"VM.SlashSigner":        func() error { _, err := vm.SlashSigner(&SlashSignerInput{}); return err },
+		"VM.SlashSigner": func() error { _, err := vm.SlashSigner(&SlashSignerInput{}); return err },
+		"Block.Accept": func() error {
+			peer := boot(t)
+			pend(peer, requestFor(7, 10))
+			blk, err := vm.ParseBlock(ctx, build(t, peer).Bytes())
+			if err != nil {
+				return err
+			}
+			return blk.Accept(ctx)
+		},
 		"EnableBridgeRelease":   func() error { return vm.EnableBridgeRelease(ctx, nil, nil, nil) },
 		"RPC RegisterValidator": func() error { return s.RegisterValidator(nil, &RegisterValidatorArgs{}, &RegisterValidatorReply{}) },
 		"RPC ReplaceSigner":     func() error { return s.ReplaceSigner(nil, &ReplaceSignerArgs{}, &ReplaceSignerReply{}) },
@@ -58,6 +67,8 @@ func TestDisabledChainRefusesAPeersBlock(t *testing.T) {
 	blk, err := vm.ParseBlock(ctx, offered.Bytes())
 	require.NoError(t, err)
 	require.ErrorIs(t, blk.Verify(ctx), errBridgingDisabled)
+	// Accept without Verify is refused too, and records nothing.
+	require.ErrorIs(t, blk.Accept(ctx), errBridgingDisabled)
 	require.Zero(t, moved(t, vm, offered.BlockTimestamp, dstChain))
 }
 
