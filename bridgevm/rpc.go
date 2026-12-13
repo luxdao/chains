@@ -509,6 +509,7 @@ type HealthArgs struct{}
 
 // HealthReply is the bridge_health response.
 type HealthReply struct {
+	Disabled bool   `json:"disabled"`
 	Status   string `json:"status"`
 	MPCReady bool   `json:"mpcReady"`
 	Ready    bool   `json:"ready"`
@@ -522,6 +523,7 @@ func (s *Service) Health(_ *http.Request, _ *HealthArgs, reply *HealthReply) err
 		reply.Status = "no vm"
 		return nil
 	}
+	reply.Disabled = s.vm.disabled
 	reply.MPCReady = len(s.vm.mpcGroupPublicKey()) > 0
 	reply.Ready, reply.Status, reply.Chains = s.vm.readiness()
 	return nil
@@ -571,6 +573,7 @@ type GetBridgeInfoArgs struct{}
 // GetBridgeInfoReply is bridge_getInfo's response. Mirrors the wire shape
 // the daemon's bchain.BridgeInfo decodes.
 type GetBridgeInfoReply struct {
+	Disabled        bool     `json:"disabled"`
 	Version         string   `json:"version"`
 	NodeID          string   `json:"nodeId"`
 	ChainID         string   `json:"chainId"`
@@ -593,6 +596,7 @@ func (s *Service) GetBridgeInfo(_ *http.Request, _ *GetBridgeInfoArgs, reply *Ge
 	if s.vm == nil {
 		return errors.New("bridgevm: VM not initialized")
 	}
+	reply.Disabled = s.vm.disabled
 	reply.Version = Version.String()
 	if s.vm.rt != nil {
 		reply.NodeID = s.vm.rt.NodeID.String()
@@ -682,7 +686,7 @@ func (s *Service) chainConfig(cfg ExternalChainConfig) ChainConfigReply {
 		ChainName:      cfg.Name,
 		BridgeContract: cfg.Gateway,
 		Confirmations:  int(s.vm.limits.MinConfirmations),
-		Enabled:        true,
+		Enabled:        !s.vm.disabled,
 	}
 }
 

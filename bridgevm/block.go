@@ -166,6 +166,9 @@ func (b *Block) Parent() ids.ID {
 // than one block is in the air, and checking it against the tip would let two
 // blocks in a row each spend the whole daily cap.
 func (b *Block) Verify(ctx context.Context) error {
+	if b.vm.disabled {
+		return errBridgingDisabled
+	}
 	if b.BlockHeight == 0 {
 		// Genesis is given, not verified. Accepting a second one would let a
 		// peer hand this chain a new beginning.

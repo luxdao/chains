@@ -337,3 +337,19 @@ which is what `BuildBlock` gates on.
 The bridge's API is the JSON-RPC service in `rpc.go`, and `bridge_health`
 reports what the node can do: a node with no chains wired is not a relayer and
 is healthy, while one that is configured to relay but cannot attest says so.
+
+## bridgevm: a genesis without limits is a disabled bridge
+
+A B-chain genesis that declares none of `minConfirmations`, `maxBridgeAmount`,
+`dailyBridgeLimit`, `requireValidatorBond`, `maxSigners` starts the chain with
+bridging disabled (`VM.disabled`). Every write answers `errBridgingDisabled`:
+transfers, quotes, signer registration, replacement, removal and slashing,
+release, block building, and `Block.Verify` of a peer's block. Reads (status,
+info, health) answer and report `disabled`; `bridge_health` is not ready and
+every chain's `enabled` is false. Declaring any limit requires all of them.
+
+Such a chain is inert for life, because `disabled` is a function of the genesis
+bytes alone. Enabling a bridge takes a NEW B-chain with limits in its genesis
+(CreateChainTx, move the B alias), or a timestamp-activated network upgrade every
+validator runs before that time. A switch keyed on height cannot work: a disabled
+chain never builds past genesis. Never hard-code limits by chain id.
