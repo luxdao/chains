@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -844,4 +846,124 @@ func TestAttestationForTheGenesisClaimRootFitsTheDestinationRules(t *testing.T) 
 	require.LessOrEqual(t, got.ReplayEpochs, p.EraEpochs)
 	room := poai.ReplayRoom(got.Era, p.EraEpochs, got.ReplayEpochs)
 	require.False(t, got.Cumulative.Gt(&room), "cumulative exceeds the destination's replay room")
+}
+
+// An epoch with no work is a fact: it is replayed in order, consumes the epoch
+// and mints nothing; a zero that carries an amount is refused.
+func TestEmptyEpochsReplayAndMintNothing(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	budget := poai.EpochBudget(0, p.EraEpochs)
+	one := poai.Payout(&budget, &p.Ceiling, 7, 700, 700)
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, ReplayPin{Epochs: 4, Cumulative: *new(uint256.Int).Mul(&one, uint256.NewInt(2))})))
+
+	// A zero-request op carrying work, and work with no requests, are refused.
+	require.ErrorIs(t, r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, 0, 5)), ErrNoPayout)
+	require.ErrorIs(t, r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, 3, 0)), ErrNoPayout)
+	// Out of order stays refused, and the epoch must have ended.
+	require.ErrorIs(t, r.replay(r.epochEnd(0, 1), ReplayPayload(devAddr, 1, 0, 0)), ErrReplayOrder)
+
+	r.must(r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, 0, 0))) // empty
+	next, sum := r.em.Replay(devAddr)
+	require.Equal(t, uint32(1), next)
+	require.True(t, sum.IsZero(), "an empty epoch mints nothing")
+	require.ErrorIs(t, r.replay(r.epochEnd(0, 0), ReplayPayload(devAddr, 0, 0, 0)), ErrReplayOrder, "an epoch is consumed once")
+
+	r.must(r.replay(r.epochEnd(0, 1), ReplayPayload(devAddr, 1, 7, 700)))
+	r.must(r.replay(r.epochEnd(0, 2), ReplayPayload(devAddr, 2, 0, 0)))
+	// The last epoch must land exactly on the pin.
+	r2 := newRigP(t, netDev, p)
+	r2.must(r2.do(t0, r2.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, ReplayPin{Epochs: 1, Cumulative: one})))
+	require.ErrorIs(t, r2.replay(r2.epochEnd(0, 0), ReplayPayload(devAddr, 0, 0, 0)), ErrReplayPin)
+	r.must(r.replay(r.epochEnd(0, 3), ReplayPayload(devAddr, 3, 7, 700)))
+	next, sum = r.em.Replay(devAddr)
+	require.Equal(t, uint32(4), next)
+	require.True(t, sum.Eq(new(uint256.Int).Mul(&one, uint256.NewInt(2))))
+}
+
+// The recorded Hanzo ledger replays through the real path: 85 epochs, six of
+// them empty, and the paid total is exactly the pin. The ledger's epoch figures
+// are fractional AI; a replay pays whole requests at the 1 AI ceiling, so each
+// epoch carries floor(wei/1e18) requests and the 1,000-fold remainders are
+// handed to the epochs with the largest fractions until the total is exact.
+func TestHanzoLedgerReplaysThroughTheRealPath(t *testing.T) {
+	raw, err := os.ReadFile("testdata/emission-replay-periods.csv")
+	require.NoError(t, err)
+	sum := sha256.Sum256(raw)
+	require.Equal(t, "d0011c4bd6639495dac22e1aec6d9e2f5684ab1fd738ad504a75351c0c5ad756", hex.EncodeToString(sum[:]))
+	recs, err := csv.NewReader(bytes.NewReader(raw)).ReadAll()
+	require.NoError(t, err)
+	rows := recs[1:]
+	require.Len(t, rows, 85)
+
+	one := uint256.NewInt(1_000_000_000_000_000_000)
+	wei := make([]*uint256.Int, len(rows))
+	req := make([]uint32, len(rows))
+	total := new(uint256.Int)
+	var empty []int
+	for i, row := range rows {
+		u, p := uint256.MustFromDecimal(row[4]), uint256.MustFromDecimal(row[5])
+		wei[i] = new(uint256.Int).Add(u, p)
+		total.Add(total, wei[i])
+		if wei[i].IsZero() {
+			empty = append(empty, i)
+		}
+		req[i] = uint32(new(uint256.Int).Div(wei[i], one).Uint64())
+	}
+	pin := canonicalPins[36963]
+	require.True(t, total.Eq(&pin.Cumulative))
+	require.Equal(t, []int{0, 1, 2, 3, 8, 80}, empty)
+
+	// Hand the remainder, one request each, to the largest fractions of non-empty epochs.
+	have := uint64(0)
+	for _, q := range req {
+		have += uint64(q)
+	}
+	need := new(uint256.Int).Div(total, one).Uint64() - have
+	type frac struct {
+		i int
+		f uint64
+	}
+	var fr []frac
+	for i := range wei {
+		if !wei[i].IsZero() {
+			fr = append(fr, frac{i, new(uint256.Int).Mod(wei[i], one).Uint64()})
+		}
+	}
+	sort.SliceStable(fr, func(a, b int) bool { return fr[a].f > fr[b].f })
+	for _, f := range fr[:need] {
+		req[f.i]++
+	}
+
+	p := poai.Default(t0)
+	r := newRigP(t, netDev, p)
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, pin)))
+	budget := poai.EpochBudget(0, p.EraEpochs)
+	paid := new(uint256.Int)
+	maxDiff := new(uint256.Int)
+	for i := range rows {
+		work := uint64(req[i]) * 100
+		r.must(r.replay(r.epochEnd(0, uint32(i)), ReplayPayload(devAddr, uint32(i), req[i], work)))
+		pay := new(uint256.Int)
+		if req[i] != 0 {
+			// The precompile's own Payout for the same claim.
+			x := poai.Payout(&budget, &p.Ceiling, req[i], work, work)
+			pay.Set(&x)
+		}
+		paid.Add(paid, pay)
+		d := new(uint256.Int)
+		if pay.Gt(wei[i]) {
+			d.Sub(pay, wei[i])
+		} else {
+			d.Sub(wei[i], pay)
+		}
+		if d.Gt(maxDiff) {
+			maxDiff.Set(d)
+		}
+	}
+	require.True(t, maxDiff.Lt(new(uint256.Int).Mul(one, uint256.NewInt(1))), "per-epoch rounding is under 1 AI, got %s", maxDiff.Dec())
+	next, got := r.em.Replay(devAddr)
+	require.Equal(t, uint32(85), next)
+	require.True(t, got.Eq(paid), "ledger sum %s != precompile Payout sum %s", got.Dec(), paid.Dec())
+	require.True(t, got.Eq(&pin.Cumulative), "paid %s, pinned %s", got.Dec(), pin.Cumulative.Dec())
 }
