@@ -96,7 +96,14 @@ func (b *Block) computeID() ids.ID {
 // lock that commits. Asking here read the tip, released it, and only then
 // asked for the lock — so a tip that moved in between was answered with a
 // reading taken before it moved.
-func (b *Block) Accept(ctx context.Context) error { return b.vm.chain.Accept(b) }
+func (b *Block) Accept(ctx context.Context) error {
+	// Accept is where a transfer is recorded as settled, so a disabled chain
+	// refuses here too, not only in Verify.
+	if b.vm.disabled {
+		return errBridgingDisabled
+	}
+	return b.vm.chain.Accept(b)
+}
 
 // Write stages what this block settles: the transfers, and the day's running
 // total per destination. Both land in the same commit as the block itself, so
@@ -166,6 +173,9 @@ func (b *Block) Parent() ids.ID {
 // than one block is in the air, and checking it against the tip would let two
 // blocks in a row each spend the whole daily cap.
 func (b *Block) Verify(ctx context.Context) error {
+	if b.vm.disabled {
+		return errBridgingDisabled
+	}
 	if b.BlockHeight == 0 {
 		// Genesis is given, not verified. Accepting a second one would let a
 		// peer hand this chain a new beginning.

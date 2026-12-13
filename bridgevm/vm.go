@@ -77,6 +77,8 @@ type Limits struct {
 // validate refuses limits this chain cannot enforce.
 func (l *Limits) validate() error {
 	switch {
+	case l.MaxSigners < 0:
+		return fmt.Errorf("bridgevm: maxSigners %d is negative", l.MaxSigners)
 	case l.MinConfirmations == 0:
 		return errors.New("bridgevm: minConfirmations must be at least 1")
 	case l.MaxBridgeAmount == 0:
@@ -90,6 +92,10 @@ func (l *Limits) validate() error {
 	}
 	return nil
 }
+
+// errBridgingDisabled is every write's answer on a chain whose genesis
+// declares no bridge limits.
+var errBridgingDisabled = errors.New("bridgevm: bridging is disabled: the genesis declares no bridge limits")
 
 // BridgeConfig is the operator's half: how THIS node reaches the chains the
 // network told it to bridge. Nothing here can change which transfers are
@@ -226,7 +232,17 @@ type VM struct {
 	rt     *runtime.Runtime
 	config BridgeConfig
 	limits Limits
-	log    log.Logger
+	// disabled is set when the genesis declares no limits at all: the chain
+	// runs, and every transfer, signer change and release is refused. The rule:
+	// anything that moves value, changes the signer set, signs or builds is a
+	// write and answers errBridgingDisabled; status, info and health are reads
+	// and answer, saying disabled. It is a function of the genesis bytes alone,
+	// so such a chain stays inert for life: enabling a bridge takes a new
+	// B-chain with limits in its genesis, or a timestamp-activated network
+	// upgrade every validator runs before that time. A switch keyed on height
+	// cannot work, because a disabled chain never builds past genesis.
+	disabled bool
+	log      log.Logger
 
 	// chainID is the chain this VM is running, hashed into every block id so a
 	// block of one chain is not a block of another.
@@ -359,10 +375,19 @@ func (vm *VM) Initialize(
 		}
 	}
 	vm.limits = genesis.Limits
+	// A genesis that declares none of the limits starts the chain with
+	// bridging off rather than refusing to start: nobody decided its risk, so
+	// it carries nothing. Any limit declared means all of them are checked.
+	vm.disabled = genesis.Limits == (Limits{})
 	if vm.limits.MaxSigners == 0 {
 		vm.limits.MaxSigners = 100 // LP-333: the set freezes here. A capacity, not a risk decision.
 	}
-	if err := vm.limits.validate(); err != nil {
+	if vm.disabled {
+		// Error, not warn: a genesis that meant to declare limits but nested or
+		// misspelled them lands here too, and must not pass as a quiet start.
+		vm.log.Error("bridgevm: genesis declares no bridge limits; bridging is disabled",
+			log.String("genesis", string(vmInit.Genesis)))
+	} else if err := vm.limits.validate(); err != nil {
 		return err
 	}
 
@@ -441,6 +466,9 @@ func (vm *VM) parseBlock(raw []byte) (*Block, error) {
 // transfer goes straight back into the pending set, it proposes it again:
 // block production stops and does not resume.
 func (vm *VM) BuildBlock(ctx context.Context) (vmchain.Block, error) {
+	if vm.disabled {
+		return nil, errBridgingDisabled
+	}
 	return vm.chain.Propose(func(parent *Block) (*Block, error) {
 		state := vm.spendAt(parent)
 
@@ -536,6 +564,9 @@ func (vm *VM) CreateHandlers(ctx context.Context) (map[string]http.Handler, erro
 // readiness reports whether this node can do what it is configured to do, and
 // says what is missing when it cannot.
 func (vm *VM) readiness() (ready bool, reason string, chains int) {
+	if vm.disabled {
+		return false, "disabled", 0
+	}
 	vm.mu.RLock()
 	chains = len(vm.evmByChainID)
 	watching := vm.watcher != nil
@@ -564,11 +595,14 @@ func (vm *VM) readiness() (ready bool, reason string, chains int) {
 // do so traffic reaches one that can bridge.
 func (vm *VM) HealthCheck(ctx context.Context) (vmchain.HealthResult, error) {
 	ready, reason, chains := vm.readiness()
+	// A disabled chain is healthy as a chain: it runs and refuses every write.
+	// Its details say so, and bridge_health answers not ready.
 	return vmchain.HealthResult{
-		Healthy: ready,
+		Healthy: ready || vm.disabled,
 		Details: map[string]string{
-			"status": reason,
-			"chains": strconv.Itoa(chains),
+			"status":   reason,
+			"chains":   strconv.Itoa(chains),
+			"disabled": strconv.FormatBool(vm.disabled),
 		},
 	}, nil
 }
@@ -694,6 +728,9 @@ func (s *SignerSet) renumber() {
 // LP-333: the first MaxSigners validators are accepted directly - NO reshare on
 // join. After that, new validators go to the waitlist until a slot opens.
 func (vm *VM) RegisterValidator(input *RegisterValidatorInput) (*RegisterValidatorResult, error) {
+	if vm.disabled {
+		return nil, errBridgingDisabled
+	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 
@@ -828,6 +865,9 @@ func (vm *VM) GetSignerSetInfo() *SignerSetInfo {
 // LP-333: this is the ONLY operation that triggers a reshare, and the epoch
 // increments only here.
 func (vm *VM) RemoveSigner(nodeID ids.NodeID, replacementNodeID *ids.NodeID) *SignerReplacementResult {
+	if vm.disabled {
+		return &SignerReplacementResult{Message: errBridgingDisabled.Error()}
+	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 
@@ -1008,6 +1048,9 @@ type SlashSignerResult struct {
 // SlashSigner slashes a misbehaving bridge signer's bond. The bond is NOT
 // stake — it is a slashable deposit that can be partially or fully seized.
 func (vm *VM) SlashSigner(input *SlashSignerInput) (*SlashSignerResult, error) {
+	if vm.disabled {
+		return nil, errBridgingDisabled
+	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 

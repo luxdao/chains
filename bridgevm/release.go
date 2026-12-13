@@ -255,6 +255,9 @@ func (vm *VM) evmClientByID(id uint32) ChainClient {
 // the wiring. Fail secure: any misconfigured chain or unresolved key aborts the
 // whole enable — no partial, half-wired bridge.
 func (vm *VM) EnableBridgeRelease(ctx context.Context, chains []ExternalChainConfig, kp KeyProvider, ac AttestationClient) error {
+	if vm.disabled {
+		return errBridgingDisabled
+	}
 	if len(chains) == 0 {
 		return errors.New("bridgevm: EnableBridgeRelease: no external chains configured")
 	}

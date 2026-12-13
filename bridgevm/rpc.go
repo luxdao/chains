@@ -65,6 +65,9 @@ type RegisterValidatorReply struct {
 // First 100 validators are accepted directly without reshare.
 // After 100 signers, new validators go to waitlist.
 func (s *Service) RegisterValidator(_ *http.Request, args *RegisterValidatorArgs, reply *RegisterValidatorReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	input := &RegisterValidatorInput{
 		NodeID:     args.NodeID,
 		BondAmount: args.BondAmount,
@@ -172,6 +175,9 @@ type ReplaceSignerReply struct {
 // ReplaceSigner removes a failed signer and triggers reshare (LP-333)
 // This is the ONLY operation that triggers a reshare.
 func (s *Service) ReplaceSigner(_ *http.Request, args *ReplaceSignerArgs, reply *ReplaceSignerReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	nodeID, err := ids.NodeIDFromString(args.NodeID)
 	if err != nil {
 		return err
@@ -290,6 +296,9 @@ type SlashSignerReply struct {
 // SlashSigner slashes a misbehaving bridge signer's bond
 // The bond is NOT stake - it's a slashable deposit that can be partially or fully seized
 func (s *Service) SlashSigner(_ *http.Request, args *SlashSignerArgs, reply *SlashSignerReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	nodeID, err := ids.NodeIDFromString(args.NodeID)
 	if err != nil {
 		return err
@@ -343,6 +352,9 @@ type EstimateFeeReply struct {
 // math runs in the VM (see quote.go) so the result is what the
 // chain will pay.
 func (s *Service) EstimateFee(_ *http.Request, args *EstimateFeeArgs, reply *EstimateFeeReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	if s.vm == nil || s.vm.quoteEngine == nil {
 		return errors.New("bridgevm: quote engine not configured")
 	}
@@ -386,6 +398,9 @@ type SubmitRequestReply BridgeRequestRecord
 // the quote into the record so the daemon's signing pipeline pays out
 // what the chain committed to.
 func (s *Service) SubmitRequest(_ *http.Request, args *SubmitRequestArgs, reply *SubmitRequestReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	if s.vm == nil || s.vm.swapStore == nil {
 		return errors.New("bridgevm: swap store not configured")
 	}
@@ -464,6 +479,9 @@ type CancelRequestReply struct {
 // CancelRequest answers bridge_cancelRequest. Idempotent — cancelling
 // an already-terminal swap is a no-op success so retries are safe.
 func (s *Service) CancelRequest(_ *http.Request, args *CancelRequestArgs, reply *CancelRequestReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	if s.vm == nil || s.vm.swapStore == nil {
 		return errors.New("bridgevm: swap store not configured")
 	}
@@ -491,6 +509,7 @@ type HealthArgs struct{}
 
 // HealthReply is the bridge_health response.
 type HealthReply struct {
+	Disabled bool   `json:"disabled"`
 	Status   string `json:"status"`
 	MPCReady bool   `json:"mpcReady"`
 	Ready    bool   `json:"ready"`
@@ -504,6 +523,7 @@ func (s *Service) Health(_ *http.Request, _ *HealthArgs, reply *HealthReply) err
 		reply.Status = "no vm"
 		return nil
 	}
+	reply.Disabled = s.vm.disabled
 	reply.MPCReady = len(s.vm.mpcGroupPublicKey()) > 0
 	reply.Ready, reply.Status, reply.Chains = s.vm.readiness()
 	return nil
@@ -553,6 +573,7 @@ type GetBridgeInfoArgs struct{}
 // GetBridgeInfoReply is bridge_getInfo's response. Mirrors the wire shape
 // the daemon's bchain.BridgeInfo decodes.
 type GetBridgeInfoReply struct {
+	Disabled        bool     `json:"disabled"`
 	Version         string   `json:"version"`
 	NodeID          string   `json:"nodeId"`
 	ChainID         string   `json:"chainId"`
@@ -575,6 +596,7 @@ func (s *Service) GetBridgeInfo(_ *http.Request, _ *GetBridgeInfoArgs, reply *Ge
 	if s.vm == nil {
 		return errors.New("bridgevm: VM not initialized")
 	}
+	reply.Disabled = s.vm.disabled
 	reply.Version = Version.String()
 	if s.vm.rt != nil {
 		reply.NodeID = s.vm.rt.NodeID.String()
@@ -664,7 +686,7 @@ func (s *Service) chainConfig(cfg ExternalChainConfig) ChainConfigReply {
 		ChainName:      cfg.Name,
 		BridgeContract: cfg.Gateway,
 		Confirmations:  int(s.vm.limits.MinConfirmations),
-		Enabled:        true,
+		Enabled:        !s.vm.disabled,
 	}
 }
 
@@ -713,6 +735,9 @@ type GetSignatureReply struct {
 // exists but the signature is not yet available so callers can poll
 // without conflating "no such swap" with "still signing".
 func (s *Service) GetSignature(_ *http.Request, args *GetSignatureArgs, reply *GetSignatureReply) error {
+	if s.vm != nil && s.vm.disabled {
+		return errBridgingDisabled
+	}
 	if s.vm == nil || s.vm.swapStore == nil {
 		return errors.New("bridgevm: swap store not configured")
 	}
