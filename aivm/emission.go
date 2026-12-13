@@ -1151,7 +1151,10 @@ func (e *Emission) replayEpoch(ts uint64, voter common.Hash, b []byte) error {
 	if ts < info.epochEnd(epoch) {
 		return ErrReplayFuture
 	}
-	if requests == 0 || work == 0 || work > uint64(requests)*100 {
+	// An epoch with no work is a fact: zero requests and zero work consume the
+	// epoch in order and mint nothing. Any other zero is refused.
+	empty := requests == 0 && work == 0
+	if !empty && (requests == 0 || work == 0 || work > uint64(requests)*100) {
 		return ErrNoPayout
 	}
 	if e.epochWork(0, epoch) != 0 {
@@ -1162,9 +1165,12 @@ func (e *Emission) replayEpoch(ts uint64, voter common.Hash, b []byte) error {
 	}
 	p := e.params()
 	budget := poai.EpochBudget(0, uint32(info.epochs))
-	pay := poai.Payout(&budget, &p.Ceiling, requests, work, work)
-	if pay.IsZero() {
-		return ErrNoPayout
+	var pay uint256.Int
+	if !empty {
+		pay = poai.Payout(&budget, &p.Ceiling, requests, work, work)
+		if pay.IsZero() {
+			return ErrNoPayout
+		}
 	}
 	era := new(uint256.Int).Set(e.eraCum(0))
 	if _, over := era.AddOverflow(era, &pay); over {
