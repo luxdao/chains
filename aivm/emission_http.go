@@ -21,6 +21,9 @@ package aivm
 //	POST /poai/allowChain       {"op":"0x<signed OpAllowChain>"}
 //	POST /poai/allowModel       {"op":"0x<signed OpAllowModel>"}
 //	POST /poai/setRole          {"op":"0x<signed OpSetRole>"}
+//	POST /poai/reclaim          {"op":"0x<signed OpReclaim>"}
+//	GET  /poai/getBurned
+
 //
 // The kind inside the signed op, not the route, decides what runs; a route that
 // receives an op of another kind refuses it, so the names cannot lie.
@@ -46,6 +49,8 @@ func emissionRoutes(vm *VM) map[string]http.Handler {
 		"/poai/getAnchor":       http.HandlerFunc(s.getAnchor),
 		"/poai/getRecord":       http.HandlerFunc(s.getRecord),
 		"/poai/getNonce":        http.HandlerFunc(s.getNonce),
+		"/poai/getBurned":       http.HandlerFunc(s.getBurned),
+		"/poai/reclaim":         s.write(OpReclaim),
 		"/poai/submitAnchor":    s.write(OpSubmitAnchor),
 		"/poai/supersedeAnchor": s.write(OpSupersedeAnchor),
 		"/poai/updateParams":    s.write(OpUpdateParams),
@@ -163,6 +168,17 @@ func (s *emissionService) getEra(w http.ResponseWriter, r *http.Request) {
 		"cumulative": e.Cumulative.Dec(), "cap": e.Cap.Dec(), "seq": e.Seq,
 		"root": em.Root().Hex(),
 	}, err)
+}
+
+func (s *emissionService) getBurned(w http.ResponseWriter, r *http.Request) {
+	em, ok := s.view(w, r)
+	if !ok {
+		return
+	}
+	s.vm.mu.Lock()
+	defer s.vm.mu.Unlock()
+	b, n := em.Burned()
+	reply(w, map[string]any{"burned": b.Dec(), "claims": n}, nil)
 }
 
 func (s *emissionService) getAnchor(w http.ResponseWriter, r *http.Request) {

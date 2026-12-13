@@ -99,6 +99,8 @@ var (
 	ErrSelfDealt         = errors.New("poai: requester is the provider")
 	ErrFeeBelowMin       = errors.New("poai: the task holds less emission escrow than one ceiling per request")
 	ErrAlreadyBurned     = errors.New("poai: the claim's fee was already burned")
+	ErrNothingToReclaim  = errors.New("poai: the task holds no escrow to reclaim")
+	ErrReclaimEarly      = errors.New("poai: the task's claim window is still open")
 	ErrEmissionQueueFull = errors.New("poai: write queue full")
 	ErrEmissionExpired   = errors.New("poai: operation expired")
 	ErrDuplicateVote     = errors.New("poai: attester already voted on this tuple")
@@ -114,11 +116,12 @@ const (
 	OpSupersedeAnchor uint8 = 2
 	OpUpdateParams    uint8 = 3
 	OpSetRole         uint8 = 4
-	OpAttest          uint8 = 5 // register a settled task's work in its open epoch
-	OpAllowChain      uint8 = 6 // governor: admit a chain id to this A-chain's ledger
-	OpIssue           uint8 = 7 // issue the Record of a registered claim once its epoch closed
-	OpReplay          uint8 = 8 // back-dated epoch of historic work, before the chain's anchor
-	OpAllowModel      uint8 = 9 // governor: approve a model spec for emission (default deny)
+	OpAttest          uint8 = 5  // register a settled task's work in its open epoch
+	OpAllowChain      uint8 = 6  // governor: admit a chain id to this A-chain's ledger
+	OpIssue           uint8 = 7  // issue the Record of a registered claim once its epoch closed
+	OpReplay          uint8 = 8  // back-dated epoch of historic work, before the chain's anchor
+	OpAllowModel      uint8 = 9  // governor: approve a model spec for emission (default deny)
+	OpReclaim         uint8 = 10 // any role holder: return the escrow of a settled task that never earned a claim
 )
 
 // Roles an authority key may hold. The governor is singular and set at Init;
@@ -170,6 +173,7 @@ const (
 	mThreshold  // distinct attesters that must agree on a tuple
 	mAttesters  // size of the attester set
 	mAttGen     // attester-set generation: 1 at genesis, +1 per change
+	mBurned     // sum of every claim's burned fee: the emission's own burn, apart from the engine's request fees
 )
 
 // Emission is a handle on the ledger. It carries no state of its own.
@@ -725,6 +729,10 @@ func (e *Emission) authorize(id common.Hash, o *Op) error {
 		} else if !governor {
 			return ErrEmissionAuth
 		}
+	case OpReclaim:
+		if !governor && !e.role(RoleSubmitter, id) && !e.role(RoleAttester, id) {
+			return ErrEmissionAuth
+		}
 	case OpAttest, OpIssue, OpReplay:
 		if !e.role(RoleAttester, id) {
 			return ErrEmissionAuth
@@ -781,6 +789,8 @@ func (e *Emission) apply(ts uint64, o *Op) error {
 		err = e.issue(ts, o.Payload)
 	case OpReplay:
 		err = e.replayEpoch(ts, id, o.Payload)
+	case OpReclaim:
+		err = e.reclaim(ts, o.Payload)
 	default:
 		return ErrEmissionOp
 	}
@@ -1478,6 +1488,8 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 		return err
 	}
 	e.st.SetState(slotHash(nsEmitBurn, claim), h32(&fee))
+	burned := new(uint256.Int).Add(e.burned(), &fee)
+	e.setMeta(mBurned, common.Hash(h32(burned)))
 	seq := e.meta64(mSeq) + 1
 	r := poai.Record{
 		ClaimID: claim, DestChain: dest, User: user, Provider: provider,
@@ -1494,6 +1506,64 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 	e.st.SetState(slotHash(nsEmitClaim, claim), u64h(seq))
 	putBlob(e.st, nsEmitRec, u64h(seq), r.Marshal())
 	return nil
+}
+
+// burned is the sum of every claim's burned fee.
+func (e *Emission) burned() *uint256.Int {
+	return new(uint256.Int).SetBytes(e.meta(mBurned).Bytes())
+}
+
+// Burned reports what the emission has burned in all: the sum of the Fee of
+// every record it issued, kept apart from the engine's request fees so a
+// monitor can compare the two.
+func (e *Emission) Burned() (burned uint256.Int, claims uint64) {
+	return *e.burned(), e.meta64(mSeq)
+}
+
+// ReclaimPayload is the OpReclaim payload: the task whose escrow is returned.
+func ReclaimPayload(task common.Hash) []byte { return append([]byte(nil), task[:]...) }
+
+// reclaim returns the escrow of a settled task that never earned a claim. It
+// waits for the attestation window to close (the task's epoch has ended and the
+// claim TTL has passed), so a late attest can no longer find the escrow gone
+// and it cannot register once the escrow is back with the requester: the
+// attest check needs a full ceiling in escrow. Once, and only while no claim
+// exists for the task.
+func (e *Emission) reclaim(ts uint64, b []byte) error {
+	if len(b) != 32 {
+		return ErrEmissionOp
+	}
+	task := common.BytesToHash(b)
+	t := readTask(e.st, task)
+	if t.Status != TaskSettled || !isSet(e.st.GetState(slotHash(nsSettled, task))) {
+		return ErrTaskNotSettled
+	}
+	claim := e.ClaimOf(task)
+	if getBlob(e.st, nsEmitPend, common.Hash(claim)) != nil || readUint64(e.st, slotHash(nsEmitClaim, common.Hash(claim))) != 0 {
+		return ErrClaimSpent
+	}
+	if readUint(e.st, slotHash(nsTaskEmit, task)).IsZero() {
+		return ErrNothingToReclaim
+	}
+	settled := readUint64(e.st, slotHash(nsTaskTime, task))
+	if settled == 0 {
+		return ErrNoSettleTime
+	}
+	open := settled + e.paramsActiveAt(settled).ClaimTTL
+	running, err := e.advance(ts)
+	if err != nil {
+		return err
+	}
+	if k, inEra := e.eraOfTime(settled, running); inEra {
+		info := e.eraInfo(k)
+		if end := info.epochEnd(info.epochOf(settled)); end > open {
+			open = end
+		}
+	}
+	if ts < open {
+		return ErrReclaimEarly
+	}
+	return e.refundEscrow(task, t.Requester, new(uint256.Int))
 }
 
 // burnFee burns fee from the task's emission escrow and credits the rest back to
