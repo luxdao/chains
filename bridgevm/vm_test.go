@@ -84,10 +84,15 @@ func TestABridgeDeclaresItsCaps(t *testing.T) {
 		require.ErrorContains(t, (&VM{}).Initialize(ctx, initFor(memdb.New(), cfg)), name)
 	}
 
-	// A genesis that declares no limits declares nothing, so it runs nothing.
+	// A genesis that declares no limits declares nothing, so it carries
+	// nothing: the chain starts with bridging disabled and every write is
+	// refused (disabled_test.go).
 	empty := initFor(memdb.New(), testLimits())
 	empty.Genesis = nil
-	require.Error(t, (&VM{}).Initialize(ctx, empty))
+	vm := &VM{}
+	require.NoError(t, vm.Initialize(ctx, empty))
+	_, err := vm.BuildBlock(ctx)
+	require.ErrorIs(t, err, errBridgingDisabled)
 }
 
 // The signer set freezes at a size, and that size has a default because it is a

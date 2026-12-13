@@ -91,6 +91,10 @@ func (l *Limits) validate() error {
 	return nil
 }
 
+// errBridgingDisabled is every write's answer on a chain whose genesis
+// declares no bridge limits.
+var errBridgingDisabled = errors.New("bridgevm: bridging is disabled: the genesis declares no bridge limits")
+
 // BridgeConfig is the operator's half: how THIS node reaches the chains the
 // network told it to bridge. Nothing here can change which transfers are
 // valid, so two operators may hold different values without disagreeing.
@@ -226,7 +230,10 @@ type VM struct {
 	rt     *runtime.Runtime
 	config BridgeConfig
 	limits Limits
-	log    log.Logger
+	// disabled is set when the genesis declares no limits at all: the chain
+	// runs, and every transfer, signer change and release is refused.
+	disabled bool
+	log      log.Logger
 
 	// chainID is the chain this VM is running, hashed into every block id so a
 	// block of one chain is not a block of another.
@@ -359,10 +366,16 @@ func (vm *VM) Initialize(
 		}
 	}
 	vm.limits = genesis.Limits
+	// A genesis that declares none of the limits starts the chain with
+	// bridging off rather than refusing to start: nobody decided its risk, so
+	// it carries nothing. Any limit declared means all of them are checked.
+	vm.disabled = genesis.Limits == (Limits{})
 	if vm.limits.MaxSigners == 0 {
 		vm.limits.MaxSigners = 100 // LP-333: the set freezes here. A capacity, not a risk decision.
 	}
-	if err := vm.limits.validate(); err != nil {
+	if vm.disabled {
+		vm.log.Warn("bridgevm: genesis declares no bridge limits; bridging is disabled")
+	} else if err := vm.limits.validate(); err != nil {
 		return err
 	}
 
@@ -441,6 +454,9 @@ func (vm *VM) parseBlock(raw []byte) (*Block, error) {
 // transfer goes straight back into the pending set, it proposes it again:
 // block production stops and does not resume.
 func (vm *VM) BuildBlock(ctx context.Context) (vmchain.Block, error) {
+	if vm.disabled {
+		return nil, errBridgingDisabled
+	}
 	return vm.chain.Propose(func(parent *Block) (*Block, error) {
 		state := vm.spendAt(parent)
 
@@ -694,6 +710,9 @@ func (s *SignerSet) renumber() {
 // LP-333: the first MaxSigners validators are accepted directly - NO reshare on
 // join. After that, new validators go to the waitlist until a slot opens.
 func (vm *VM) RegisterValidator(input *RegisterValidatorInput) (*RegisterValidatorResult, error) {
+	if vm.disabled {
+		return nil, errBridgingDisabled
+	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 
@@ -1008,6 +1027,9 @@ type SlashSignerResult struct {
 // SlashSigner slashes a misbehaving bridge signer's bond. The bond is NOT
 // stake — it is a slashable deposit that can be partially or fully seized.
 func (vm *VM) SlashSigner(input *SlashSignerInput) (*SlashSignerResult, error) {
+	if vm.disabled {
+		return nil, errBridgingDisabled
+	}
 	vm.mu.Lock()
 	defer vm.mu.Unlock()
 
