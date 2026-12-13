@@ -96,6 +96,7 @@ var (
 	ErrReplayPin         = errors.New("poai: replay does not match the chain's pin")
 	ErrModelNotAllowed   = errors.New("poai: model spec not approved for emission")
 	ErrSelfDealt         = errors.New("poai: requester is the provider")
+	ErrFeeBelowMin       = errors.New("poai: task fee is below the minimum")
 	ErrEmissionQueueFull = errors.New("poai: write queue full")
 	ErrEmissionExpired   = errors.New("poai: operation expired")
 	ErrDuplicateVote     = errors.New("poai: attester already voted on this tuple")
@@ -803,7 +804,19 @@ type ReplayPin struct {
 // and 16,960.2 AI to the provider, 81,314 AI in all (the start_proposed ledger
 // of emission-replay, ledger/summary.json).
 var canonicalPins = map[uint64]ReplayPin{
-	36963: {Epochs: 85, Cumulative: *uint256.MustFromDecimal("81314000000000000000000")},
+	36962: hanzoPin,
+	36963: hanzoPin,
+	36964: hanzoPin,
+}
+
+// hanzoPin is the one replay every Hanzo chain carries. Its claims root is the
+// one leaf keccak256(pad32(GenesisClaim) || CAP) of GenesisClaim
+// 0xA9936CB5a71838a2F1f4291434Be2d088E7aBD02; the chain binding lives in the
+// attestation, which names the chain, and in each chain's own anchor state.
+var hanzoPin = ReplayPin{
+	Epochs:     85,
+	Cumulative: *uint256.MustFromDecimal("81314000000000000000000"),
+	ClaimsRoot: [32]byte{0x38, 0x8a, 0x77, 0xf7, 0x1d, 0x91, 0x41, 0x21, 0xd2, 0x17, 0x9a, 0xa9, 0x89, 0x0f, 0x74, 0x1d, 0x9f, 0x13, 0x7a, 0x48, 0x52, 0xac, 0x08, 0xf4, 0x13, 0x01, 0xde, 0xd6, 0xc1, 0x4c, 0x89, 0xf4},
 }
 
 // allowChain admits (or withdraws) a chain id with its replay pin. The A-chain
@@ -826,7 +839,7 @@ func (e *Emission) allowChain(p []byte) error {
 		e.st.SetState(slotHash(nsEmitAllow, u64h(chain)), common.Hash{})
 		return nil
 	}
-	if want, ok := canonicalPins[chain]; ok && (want.Epochs != pin.Epochs || !want.Cumulative.Eq(&pin.Cumulative)) {
+	if want, ok := canonicalPins[chain]; ok && (want.Epochs != pin.Epochs || !want.Cumulative.Eq(&pin.Cumulative) || want.ClaimsRoot != pin.ClaimsRoot) {
 		return ErrReplayPin
 	}
 	if old := getBlob(e.st, nsEmitPin, u64h(chain)); old != nil {
@@ -1090,14 +1103,24 @@ func (e *Emission) vote(kind uint8, subject, tuple []byte, key common.Hash) (boo
 	// voids every open tally, so a removed key's vote never counts and a key
 	// voted in or out may vote again under the set that follows.
 	gen := u64be(e.meta64(mAttGen))
-	// A key has ONE vote per subject, whatever tuple it names, so a single key
-	// can never fan one task out into many valid ops.
+	// A key has ONE live vote per subject, whatever tuple it names, and may move it
+	// once, so a single key can never fan one subject out into many valid ops. A key may move its
+	// vote to another tuple once, while none has reached the threshold: a wrong
+	// vote below the threshold must not lock an honest voter out of the right one.
 	vslot := common.BytesToHash(crypto.Keccak256(nsEmitVote, gen, []byte{kind}, subject, key.Bytes()))
-	if isSet(e.st.GetState(vslot)) {
-		return false, ErrDuplicateVote
-	}
-	e.st.SetState(vslot, oneHash())
 	d := common.BytesToHash(crypto.Keccak256(gen, []byte{kind}, tuple))
+	if prev := e.st.GetState(vslot); prev != (common.Hash{}) {
+		moved := common.BytesToHash(crypto.Keccak256(vslot.Bytes(), []byte("moved")))
+		if prev == d || isSet(e.st.GetState(moved)) {
+			return false, ErrDuplicateVote
+		}
+		e.st.SetState(moved, oneHash())
+		pn := readUint64(e.st, slotHash(nsEmitTally, prev))
+		if pn > 0 {
+			e.st.SetState(slotHash(nsEmitTally, prev), u64h(pn-1))
+		}
+	}
+	e.st.SetState(vslot, d)
 	n := readUint64(e.st, slotHash(nsEmitTally, d)) + 1
 	e.st.SetState(slotHash(nsEmitTally, d), u64h(n))
 	return n == e.meta64(mThreshold), nil
@@ -1330,6 +1353,12 @@ func (e *Emission) attest(ts uint64, voter common.Hash, b []byte) error {
 	}
 	if provider == t.Requester {
 		return ErrSelfDealt
+	}
+	// The task paid at least the user share of one request's ceiling, under the
+	// params that will pay it: emission never subsidises a request that cost
+	// nothing.
+	if fee, floor := readUint(e.st, slotHash(nsTaskFee, task)), poai.MinTaskFee(&p); fee.Lt(&floor) {
+		return ErrFeeBelowMin
 	}
 	if reached, err := e.vote(OpAttest, b[:32], b, voter); err != nil || !reached {
 		return err
