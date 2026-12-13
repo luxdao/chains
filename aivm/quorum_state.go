@@ -242,6 +242,7 @@ var (
 	nsTaskEscrow  = []byte("av/task.escrow")  // task remaining escrow (uint256)
 	nsTaskIntent  = []byte("av/task.intent")  // task -> source C intent id
 	nsTaskFee     = []byte("av/task.fee")     // task fee paid (uint256, for the receipt)
+	nsTaskEmit    = []byte("av/task.emit")    // emission escrow held for the task: Ceiling x requests, burned in part and refunded in part when its claim issues
 	nsSelected    = []byte("av/sel")          // per-(task,operator) selection flag
 	nsSelList     = []byte("av/sel.list")     // per-task selected-operator-array element
 	nsCommit      = []byte("av/commit")       // per-(task,operator) commit hash

@@ -104,6 +104,12 @@ var BurnAddress = common.HexToAddress("0x000000000000000000000000000000000000dEa
 type Engine struct {
 	CChainID common.Hash
 	AChainID common.Hash
+
+	// EmitEscrow is the emission escrow one request holds: the governed ceiling.
+	// It is held until the task's claim issues (the part the emission earns is
+	// burned, the rest refunded) or the task fails (refunded whole). Nil means
+	// the chain has no emission ledger and holds none.
+	EmitEscrow func(st QuorumState) *uint256.Int
 }
 
 // NewEngine returns an engine bound to the given chain ids.

@@ -359,6 +359,14 @@ func (vm *VM) initQuorum() {
 	c := chainIDFromString("c-chain")
 	a := chainIDFromString(vm.config.HostChainID)
 	vm.quorum = NewEngine(c, a)
+	vm.quorum.EmitEscrow = func(st QuorumState) *uint256.Int {
+		em := NewEmission(st, vm.networkID, vm.chainID)
+		if em.ready() != nil {
+			return new(uint256.Int)
+		}
+		p := em.params()
+		return new(uint256.Int).Set(&p.Ceiling)
+	}
 	vm.view = versiondb.New(vm.db)
 	vm.qstate = NewDBState(vm.db)
 	vm.qledger = newStateLedger(vm.qstate)

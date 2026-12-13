@@ -97,7 +97,8 @@ var (
 	ErrReplayPin         = errors.New("poai: replay does not match the chain's pin")
 	ErrModelNotAllowed   = errors.New("poai: model spec not approved for emission")
 	ErrSelfDealt         = errors.New("poai: requester is the provider")
-	ErrFeeBelowMin       = errors.New("poai: task fee is below the minimum")
+	ErrFeeBelowMin       = errors.New("poai: the task holds less emission escrow than one ceiling per request")
+	ErrAlreadyBurned     = errors.New("poai: the claim's fee was already burned")
 	ErrEmissionQueueFull = errors.New("poai: write queue full")
 	ErrEmissionExpired   = errors.New("poai: operation expired")
 	ErrDuplicateVote     = errors.New("poai: attester already voted on this tuple")
@@ -149,6 +150,7 @@ var (
 	nsEmitVote    = []byte("av/poai.vote")     // (tuple digest, attester) -> voted
 	nsEmitTally   = []byte("av/poai.tally")    // tuple digest -> distinct votes
 	nsEmitVoid    = []byte("av/poai.void")     // claim voided by a superseding anchor
+	nsEmitBurn    = []byte("av/poai.burn")     // fee burned for a claim (uint256), final when written: one entry per ClaimID
 	nsEmitSet     = []byte("av/poai.set")      // generation -> concatenated attester public keys
 	nsEmitPub     = []byte("av/poai.pub")      // attester key id -> public key
 	nsEmitPin     = []byte("av/poai.pin")      // chain -> replay pin (epochs | cumulative)
@@ -1268,7 +1270,7 @@ func (e *Emission) ClaimOf(task common.Hash) [32]byte {
 
 // A registered claim: dest(8) user(20) provider(20) quality(1) requests(4)
 // era(4) epoch(4) paramsEpoch(8) generation(8).
-const pendingSize = 8 + 20 + 20 + 1 + 4 + 4 + 4 + 8 + 8
+const pendingSize = 8 + 20 + 20 + 1 + 4 + 4 + 4 + 8 + 8 + 32
 
 // eraOfTime is the era containing t, searching back from the running era.
 func (e *Emission) eraOfTime(t uint64, running uint32) (uint32, bool) {
@@ -1374,10 +1376,9 @@ func (e *Emission) attest(ts uint64, voter common.Hash, b []byte) error {
 	if provider == t.Requester {
 		return ErrSelfDealt
 	}
-	// The task paid at least the user share of one request's ceiling, under the
-	// params that will pay it: emission never subsidises a request that cost
-	// nothing.
-	if fee, floor := readUint(e.st, slotHash(nsTaskFee, task)), poai.MinTaskFee(&p); fee.Lt(&floor) {
+	// The task escrowed one ceiling per request under the params that will pay
+	// it, so its claim's fee can always cover its gross emission.
+	if esc := readUint(e.st, slotHash(nsTaskEmit, task)); esc.Lt(&p.Ceiling) {
 		return ErrFeeBelowMin
 	}
 	if reached, err := e.vote(OpAttest, b[:32], b, voter); err != nil || !reached {
@@ -1398,6 +1399,7 @@ func (e *Emission) attest(ts uint64, voter common.Hash, b []byte) error {
 	rec = binary.BigEndian.AppendUint32(rec, idx)
 	rec = binary.BigEndian.AppendUint64(rec, p.Epoch)
 	rec = binary.BigEndian.AppendUint64(rec, gen)
+	rec = append(rec, task[:]...)
 	putBlob(e.st, nsEmitPend, common.Hash(claim), rec)
 	return nil
 }
@@ -1431,6 +1433,7 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 	epoch := binary.BigEndian.Uint32(pend[57:])
 	pe := binary.BigEndian.Uint64(pend[61:])
 	gen := binary.BigEndian.Uint64(pend[69:])
+	task := common.BytesToHash(pend[77:109])
 
 	info := e.eraInfo(era)
 	if ts < info.epochEnd(epoch) {
@@ -1440,7 +1443,7 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 		// Superseded since registration: void the claim cleanly. The op
 		// succeeds, so the claim is consumed once and issues nothing.
 		e.st.SetState(slotHash(nsEmitVoid, claim), oneHash())
-		return nil
+		return e.refundEscrow(task, common.BytesToAddress(user[:]), new(uint256.Int))
 	}
 	p, err := e.paramsAt(pe)
 	if err != nil {
@@ -1464,11 +1467,22 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 	if c := poai.EraCap(era); eraTotal.Gt(&c) {
 		return ErrEraCapExhausted
 	}
+	// The fee is the emission the claim earns, burned from the task's escrow
+	// and final before the record exists; the rest of the escrow goes back to
+	// the requester. One burn per ClaimID.
+	fee := gross
+	if isSet(e.st.GetState(slotHash(nsEmitBurn, claim))) {
+		return ErrAlreadyBurned
+	}
+	if err := e.burnFee(task, common.BytesToAddress(user[:]), &fee); err != nil {
+		return err
+	}
+	e.st.SetState(slotHash(nsEmitBurn, claim), h32(&fee))
 	seq := e.meta64(mSeq) + 1
 	r := poai.Record{
 		ClaimID: claim, DestChain: dest, User: user, Provider: provider,
 		Quality: quality, Requests: requests, Era: era, Epoch: epoch, EraEpochs: uint32(info.epochs),
-		Work: work, EpochWork: epochWork, EpochBudget: budget, Gross: gross, CumulativeAfter: *cum,
+		Work: work, EpochWork: epochWork, EpochBudget: budget, Gross: gross, Fee: fee, CumulativeAfter: *cum,
 		ParamsEpoch: pe, Seq: seq, Issued: ts, Expiry: ts + p.ClaimTTL,
 	}
 	if err := r.Check(&p); err != nil {
@@ -1480,6 +1494,32 @@ func (e *Emission) issue(ts uint64, b []byte) error {
 	e.st.SetState(slotHash(nsEmitClaim, claim), u64h(seq))
 	putBlob(e.st, nsEmitRec, u64h(seq), r.Marshal())
 	return nil
+}
+
+// burnFee burns fee from the task's emission escrow and credits the rest back to
+// the requester. The escrow must cover the fee: a fee the escrow cannot cover is
+// never burned, so no record is signed for it.
+func (e *Emission) burnFee(task common.Hash, requester common.Address, fee *uint256.Int) error {
+	esc := readUint(e.st, slotHash(nsTaskEmit, task))
+	if esc.Lt(fee) {
+		return ErrFeeBelowMin
+	}
+	if err := newStateLedger(e.st).Pay(BurnAddress, fee); err != nil {
+		return err
+	}
+	return e.refundEscrow(task, requester, fee)
+}
+
+// refundEscrow credits what the task's escrow holds beyond burned back to the
+// requester and empties the escrow slot, so it can never be paid twice.
+func (e *Emission) refundEscrow(task common.Hash, requester common.Address, burned *uint256.Int) error {
+	esc := readUint(e.st, slotHash(nsTaskEmit, task))
+	e.st.SetState(slotHash(nsTaskEmit, task), h32(new(uint256.Int)))
+	back := new(uint256.Int).Sub(esc, burned)
+	if back.IsZero() {
+		return nil
+	}
+	return addCredit(e.st, requester, back)
 }
 
 // ---- warp messages ---------------------------------------------------------

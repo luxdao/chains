@@ -150,6 +150,7 @@ func (e *Engine) Settle(st QuorumState, lg QuorumLedger, taskID common.Hash, hei
 		// (compensation) to the requester.
 		res.Status = TaskFailed
 		refund := new(uint256.Int).Add(escrow, slashedPool)
+		refund.Add(refund, readUint(st, slotHash(nsTaskEmit, taskID)))
 		if !refund.IsZero() {
 			addPlanned(task.Requester, refund)
 		}
@@ -177,6 +178,9 @@ func (e *Engine) Settle(st QuorumState, lg QuorumLedger, taskID common.Hash, hei
 	task.Status = res.Status
 	st.SetState(taskMetaASlot(taskID), packTaskA(task))
 	st.SetState(slotHash(nsTaskEscrow, taskID), h32(uint256.NewInt(0)))
+	if res.Status == TaskFailed {
+		st.SetState(slotHash(nsTaskEmit, taskID), h32(uint256.NewInt(0)))
+	}
 	st.SetState(slotHash(nsTaskHeight, taskID), h32(uint256.NewInt(height)))
 	if res.Status == TaskSettled {
 		st.SetState(slotHash(nsCanonical, taskID), canonical)

@@ -188,8 +188,15 @@ func (e *Engine) createTask(st QuorumState, lg QuorumLedger, requester common.Ad
 
 	// Combined affordability check (escrow + fee) BEFORE any move, so the two
 	// money operations are all-or-nothing.
+	emit := new(uint256.Int)
+	if e.EmitEscrow != nil {
+		emit.Set(e.EmitEscrow(st))
+	}
 	needed := new(uint256.Int)
 	if _, overflow := needed.AddOverflow(totalEscrow, fee); overflow {
+		return common.Hash{}, ErrRewardOverflow
+	}
+	if _, overflow := needed.AddOverflow(needed, emit); overflow {
 		return common.Hash{}, ErrRewardOverflow
 	}
 	if lg.GetBalance(requester).Lt(needed) {
@@ -206,6 +213,12 @@ func (e *Engine) createTask(st QuorumState, lg QuorumLedger, requester common.Ad
 			return common.Hash{}, err
 		}
 		if err := lg.Pay(BurnAddress, fee); err != nil {
+			return common.Hash{}, err
+		}
+	}
+
+	if !emit.IsZero() {
+		if err := lg.Pull(requester, emit); err != nil {
 			return common.Hash{}, err
 		}
 	}
@@ -229,6 +242,7 @@ func (e *Engine) createTask(st QuorumState, lg QuorumLedger, requester common.Ad
 	st.SetState(slotHash(nsTaskReward, taskID), h32(rewardPerOperator))
 	st.SetState(slotHash(nsTaskEscrow, taskID), h32(totalEscrow))
 	st.SetState(slotHash(nsTaskFee, taskID), h32(fee))
+	st.SetState(slotHash(nsTaskEmit, taskID), h32(emit))
 
 	// Record the selected set: a membership flag (O(1) "are you selected") AND
 	// an indexed list (reproducibility / enumeration), index 0..N-1.
