@@ -606,3 +606,40 @@ func TestBeaconDeterministic(t *testing.T) {
 		require.Equal(op, e.SelectedAt(st, taskID, uint32(i)))
 	}
 }
+
+// A request escrows the emission ceiling; a failed task hands it back whole.
+func TestEmissionEscrowIsHeldAndRefundedOnFailure(t *testing.T) {
+	require := require.New(t)
+	reward := uint256.NewInt(1_000_000_000_000_000_000)
+	e, st, lg, requester, _ := newHarness(t, eligible, reward)
+	ceiling := uint256.NewInt(1_000_000_000_000_000_000)
+	e.EmitEscrow = func(QuorumState) *uint256.Int { return ceiling }
+	totalBefore := lg.Total()
+	balBefore := lg.GetBalance(requester)
+
+	intent := mkIntent(e, requester, testN, testThr, uint256.NewInt(1), reward)
+	taskID, err := e.ImportCommittedIntent(st, lg, acceptAll, intent, 100)
+	require.NoError(err)
+	require.True(readUint(st, slotHash(nsTaskEmit, taskID)).Eq(ceiling), "the ceiling is held for the task")
+	spent := new(uint256.Int).Sub(balBefore, lg.GetBalance(requester))
+	need := new(uint256.Int).Add(new(uint256.Int).Mul(reward, uint256.NewInt(uint64(testN))), new(uint256.Int).Mul(RequestFeePerOperator, uint256.NewInt(uint64(testN))))
+	need.Add(need, ceiling)
+	require.True(spent.Eq(need), "requester paid escrow, fee and the ceiling")
+
+	selected, err := e.SelectOperators(st, taskID, modelSpec, testN)
+	require.NoError(err)
+	for i, op := range selected { // five different answers: no quorum
+		out := h(byte(0x50 + i))
+		require.NoError(e.CommitResponse(st, taskID, op, opCommit(taskID, op, out, h(0x01), h(0x02)), 101))
+		require.NoError(e.RevealResponse(st, taskID, op, out, h(0x01), h(0x02), 131))
+	}
+	res, err := e.Settle(st, lg, taskID, 161)
+	require.NoError(err)
+	require.Equal(TaskFailed, res.Status)
+	require.True(readUint(st, slotHash(nsTaskEmit, taskID)).IsZero())
+	refund, err := e.WithdrawRewards(st, lg, requester)
+	require.NoError(err)
+	want := new(uint256.Int).Add(new(uint256.Int).Mul(reward, uint256.NewInt(uint64(testN))), ceiling)
+	require.True(refund.Eq(want), "a failed task refunds the escrow and the whole ceiling, got %s", refund.Dec())
+	require.Equal(totalBefore.String(), lg.Total().String(), "conserved")
+}

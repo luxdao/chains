@@ -133,7 +133,7 @@ var (
 func (r *rig) settle(n byte) common.Hash {
 	id := common.Hash{0xAA, n}
 	writeTask(r.st, id, taskRecord{Status: TaskSettled, Requester: requester, ModelSpecHash: spec})
-	r.st.SetState(slotHash(nsTaskFee, id), h32(uint256.NewInt(1_000_000_000_000_000_000)))
+	r.hold(id, uint256.NewInt(1_000_000_000_000_000_000))
 	r.st.SetState(slotHash(nsSettled, id), oneHash())
 	out := common.Hash{0xCA, n}
 	r.st.SetState(slotHash(nsCanonical, id), out)
@@ -141,6 +141,18 @@ func (r *rig) settle(n byte) common.Hash {
 	r.st.SetState(slotHash(nsRevealCount, id), h32(uint256.NewInt(1)))
 	r.st.SetState(slotHashAddr(nsReveal, id, provider), out)
 	return id
+}
+
+// hold puts amount in the task's emission escrow, as the request would have.
+func (r *rig) hold(id common.Hash, amount *uint256.Int) {
+	lg := newStateLedger(r.st)
+	if cur := readUint(r.st, slotHash(nsTaskEmit, id)); !cur.IsZero() {
+		return // a task settled again keeps the escrow it has
+	}
+	if err := lg.Credit(EscrowAccount, amount); err != nil {
+		r.t.Fatal(err)
+	}
+	r.st.SetState(slotHash(nsTaskEmit, id), h32(amount))
 }
 
 func (r *rig) settleAt(n byte, ts uint64) common.Hash {

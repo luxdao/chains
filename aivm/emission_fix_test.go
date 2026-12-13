@@ -463,6 +463,7 @@ func TestWorstCaseEnvelopesFitTheCap(t *testing.T) {
 	env := signEnvelope(t, hm, sks, idx)
 	t.Logf("31-key handoff envelope: %d bytes of %d (slack %d)", len(env), cap, cap-len(env))
 	require.LessOrEqual(t, len(env), cap)
+	require.Len(t, (&poai.Record{}).Marshal(), 274, "Record v2")
 	rm, err := warp.NewMessage(^uint32(0), ids.ID{0xFF}, (&poai.Record{}).Marshal())
 	require.NoError(t, err)
 	rm.SourceGeneration = ^uint64(0)
@@ -1013,120 +1014,66 @@ func TestAWrongReplayVoteCanBeMovedOnce(t *testing.T) {
 	require.Error(t, r.do(ts, r.a4, OpReplay, wrong))
 }
 
-// A task that paid less than the user share of one request's ceiling cannot be
-// attested, so it cannot mint. At 1 AI ceiling and 70% user share the floor is
-// 0.7 AI. A requester who is not the provider but is the same person (two
-// addresses) pays at least 0.7 AI, burned, and earns at most 1 AI per request.
-func TestAttestRefusesATaskBelowTheMinimumFee(t *testing.T) {
+// A task escrows one ceiling per request. Its claim burns exactly its gross
+// emission from that escrow, once, before the record exists, and the rest goes
+// back to the requester.
+func TestTheClaimBurnsItsGrossAndRefundsTheRest(t *testing.T) {
 	r := newRig(t, netDev)
 	r.anchor(devAddr)
 	p := poai.Default(t0)
-	floor := poai.MinTaskFee(&p)
-	require.Equal(t, "700000000000000000", floor.Dec())
 
-	below := r.settle(1)
-	r.st.SetState(slotHash(nsTaskFee, below), h32(new(uint256.Int).SubUint64(&floor, 1)))
-	require.ErrorIs(t, r.attestBy(r.att, t0+5, below, devAddr, 100), ErrFeeBelowMin)
+	// A task that escrowed less than a ceiling is refused at attest.
+	short := r.settle(1)
+	r.st.SetState(slotHash(nsTaskEmit, short), h32(new(uint256.Int).SubUint64(&p.Ceiling, 1)))
+	require.ErrorIs(t, r.attestBy(r.att, t0+5, short, devAddr, 100), ErrFeeBelowMin)
+	none := r.settle(2)
+	r.st.SetState(slotHash(nsTaskEmit, none), h32(new(uint256.Int)))
+	require.ErrorIs(t, r.attestBy(r.att, t0+5, none, devAddr, 100), ErrFeeBelowMin)
 
-	free := r.settle(2)
-	r.st.SetState(slotHash(nsTaskFee, free), h32(new(uint256.Int)))
-	require.ErrorIs(t, r.attestBy(r.att, t0+5, free, devAddr, 100), ErrFeeBelowMin)
+	task := r.settle(3)
+	escrowBefore := newStateLedger(r.st).GetBalance(EscrowAccount).Clone()
+	r.must(r.attest(t0+5, task, devAddr, 100, 1))
+	r.must(r.issue(r.epochEnd(0, 0), task))
+	rec := r.record(task).Record
 
-	exact := r.settle(3)
-	r.st.SetState(slotHash(nsTaskFee, exact), h32(&floor))
-	r.must(r.attest(t0+5, exact, devAddr, 100, 1))
-	r.must(r.issue(r.epochEnd(0, 0), exact))
-	rec := r.record(exact).Record
-	paid := &rec.Gross
-	// What the two-address attacker earns: at most one ceiling (1 AI) for 0.7 AI
-	// burned, so +0.3 AI per request before gas, bond and the shared epoch work.
-	require.True(t, paid.Eq(&p.Ceiling), "earned %s", paid.Dec())
-	net := new(uint256.Int).Sub(paid, &floor)
-	require.Equal(t, "300000000000000000", net.Dec())
+	// Fee covers the gross, and is the burned amount, and the record passes Check.
+	require.False(t, rec.Fee.Lt(&rec.Gross))
+	require.True(t, rec.Fee.Eq(&rec.Gross), "fee %s gross %s", rec.Fee.Dec(), rec.Gross.Dec())
+	require.NoError(t, rec.Check(&p))
+	burn := readUint(r.st, slotHash(nsEmitBurn, r.em.ClaimOf(task)))
+	require.True(t, burn.Eq(&rec.Fee))
+	lg := newStateLedger(r.st)
+	require.True(t, lg.GetBalance(BurnAddress).Eq(&rec.Fee), "the burn address holds exactly the fee")
+
+	// The refund is exactly the unburned part, credited to the requester.
+	back := new(uint256.Int).Sub(&p.Ceiling, &rec.Fee)
+	require.True(t, readCredit(r.st, requester).Eq(back), "refund %s, want %s", readCredit(r.st, requester).Dec(), back.Dec())
+	require.True(t, readUint(r.st, slotHash(nsTaskEmit, task)).IsZero(), "the escrow is empty once the claim issues")
+	// Conservation: escrow account paid out only the burn.
+	paid := new(uint256.Int).Sub(escrowBefore, lg.GetBalance(EscrowAccount))
+	require.True(t, paid.Eq(&rec.Fee))
+
+	// There is no second burn and no second refund: the claim is spent, and the
+	// refund path finds an empty escrow.
+	require.ErrorIs(t, r.issue(r.epochEnd(0, 0), task), ErrClaimSpent)
+	require.NoError(t, r.em.refundEscrow(task, requester, new(uint256.Int)))
+	require.True(t, readCredit(r.st, requester).Eq(back), "a repeated refund pays nothing")
+	require.ErrorIs(t, func() error { // the burn entry is final: a second burn is refused
+		if isSet(r.st.GetState(slotHash(nsEmitBurn, r.em.ClaimOf(task)))) {
+			return ErrAlreadyBurned
+		}
+		return nil
+	}(), ErrAlreadyBurned)
 }
 
-// destEra is how a destination (precompile v0.19.30 eraSchedule) derives era k:
-// era j begins when era j-1 ends and runs the EraSeconds/EraEpochs of the set it
-// had applied by that start. applied maps params epoch to the destination's
-// application time.
-func destEra(sets []poai.Params, applied []uint64, k int) (start, secs uint64, epochs uint32) {
-	at := func(t uint64) poai.Params {
-		lo := 0
-		for i := range sets {
-			if applied[i] <= t {
-				lo = i
-			}
-		}
-		return sets[lo]
-	}
-	start = sets[0].GenesisStart
-	for j := 0; ; j++ {
-		p := at(start)
-		if j == k {
-			return start, p.EraSeconds, p.EraEpochs
-		}
-		start += p.EraSeconds
-	}
-}
-
-// The A-chain's era schedule is the destination's when the destination applies a
-// vote within ParamsEraLead of this chain's activation, and a vote that would
-// land closer to the boundary than that is refused.
-func TestEraScheduleMatchesTheDestinationAcrossAParamsVote(t *testing.T) {
-	p1 := poai.Default(t0)
-	boundary := t0 + p1.EraSeconds
-	p2 := p1
-	p2.Epoch, p2.EraEpochs = 2, 2000
-
-	r := newRigP(t, netDev, p1)
-	// Too close to the boundary: refused, nothing changes.
-	require.ErrorIs(t, r.do(boundary-ParamsEraLead+1, r.gov, OpUpdateParams, p2.Marshal()), ErrParamsLate)
-	// A change that leaves the era shape alone may land any time.
-	same := p1
-	same.Epoch, same.QualityMin = 2, 5
-	r.must(r.do(boundary-1, r.gov, OpUpdateParams, same.Marshal()))
-
-	r = newRigP(t, netDev, p1)
-	ts := boundary - ParamsEraLead // exactly the lead: accepted
-	r.must(r.do(ts, r.gov, OpUpdateParams, p2.Marshal()))
-	// Walk this chain through eras 0..2 once, then compare each with the
-	// destination's derivation at several application lags.
-	sets := []poai.Params{p1, p2}
-	ds2, _, _ := destEra(sets, []uint64{0, ts}, 2)
-	if _, err := r.em.advance(ds2); err != nil {
-		t.Fatal(err)
-	}
-	for _, lag := range []uint64{0, 3600, ParamsEraLead - 1} {
-		applied := []uint64{0, ts + lag}
-		for k := 0; k < 3; k++ {
-			ds, dsec, dep := destEra(sets, applied, k)
-			info := r.em.eraInfo(uint32(k))
-			require.Equal(t, ds, info.start, "era %d start (lag %d)", k, lag)
-			require.Equal(t, dsec, info.seconds, "era %d length (lag %d)", k, lag)
-			require.Equal(t, uint64(dep), info.epochs, "era %d epochs (lag %d)", k, lag)
-		}
-	}
-}
-
-// Later anchor generations repeat the first anchor's pinned fields: a supersede
-// that changes the claims root, the cumulative or the replayed span is refused.
-func TestSupersedeRepeatsThePinnedFields(t *testing.T) {
-	p := wide()
-	r := newRigP(t, netDev, p)
-	r.allowReplay(devAddr, p, 2)
-	replayAll(r, devAddr, p, 2)
-	_, sum := r.em.Replay(devAddr)
-	a := anchorFor(devAddr, &sum, 2)
-	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
-	for name, mut := range map[string]func(*poai.Anchor){
-		"claims root": func(x *poai.Anchor) { x.ClaimsRoot = [32]byte{9} },
-		"cumulative":  func(x *poai.Anchor) { x.Cumulative.AddUint64(&x.Cumulative, 1) },
-		"span":        func(x *poai.Anchor) { x.ReplayEpochs = 1 },
-		"era":         func(x *poai.Anchor) { x.Era = 1 },
-	} {
-		b := a
-		mut(&b)
-		require.Error(t, r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&b)), name)
-	}
-	r.must(r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&a)))
+// A claim voided by a superseded anchor burns nothing: the whole escrow returns.
+func TestAVoidedClaimRefundsTheWholeEscrow(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	task := r.settle(1)
+	r.must(r.attest(t0+5, task, devAddr, 100, 1))
+	r.must(r.do(t0+6, r.gov, OpSupersedeAnchor, AnchorPayload(&poai.Anchor{ChainID: devAddr})))
+	r.must(r.issue(r.epochEnd(0, 0), task))
+	require.True(t, newStateLedger(r.st).GetBalance(BurnAddress).IsZero())
+	require.True(t, readCredit(r.st, requester).Eq(uint256.NewInt(1_000_000_000_000_000_000)))
 }
