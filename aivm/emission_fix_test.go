@@ -1077,3 +1077,61 @@ func TestAVoidedClaimRefundsTheWholeEscrow(t *testing.T) {
 	require.True(t, newStateLedger(r.st).GetBalance(BurnAddress).IsZero())
 	require.True(t, readCredit(r.st, requester).Eq(uint256.NewInt(1_000_000_000_000_000_000)))
 }
+
+// A settled task that never earned a claim returns its escrow after the claim
+// window, once, and never when a claim exists; a late attest cannot then mint.
+func TestReclaimReturnsTheEscrowOfAnUnattestedTaskOnce(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	p := poai.Default(t0)
+	ceiling := uint256.NewInt(1_000_000_000_000_000_000)
+	ttl := t0 + 5 + p.ClaimTTL
+	end := r.epochEnd(0, 0)
+	open := max(ttl, end)
+
+	task := r.settleAt(1, t0+5)
+	reclaim := func(ts uint64) error { return r.do(ts, r.sub, OpReclaim, ReclaimPayload(task)) }
+
+	require.ErrorIs(t, reclaim(open-1), ErrReclaimEarly)
+	// Votes below the quorum, then the window closes and the escrow is reclaimed.
+	r.must(r.attestBy(r.att, t0+6, task, devAddr, 100))
+	r.must(reclaim(open))
+	require.True(t, readCredit(r.st, requester).Eq(ceiling))
+	require.True(t, readUint(r.st, slotHash(nsTaskEmit, task)).IsZero())
+	require.ErrorIs(t, reclaim(open+1), ErrNothingToReclaim, "once")
+
+	// A late attest finds no escrow (and the epoch has closed): it cannot register.
+	late := r.attestBy(r.a2, open+2, task, devAddr, 100)
+	require.Error(t, late)
+	require.True(t, errors.Is(late, ErrFeeBelowMin) || errors.Is(late, ErrTaskTooOld), "late attest: %v", late)
+
+	// A task with a registered claim cannot be reclaimed, and unsettled ones neither.
+	live := r.settleAt(2, t0+5)
+	r.must(r.attest(t0+6, live, devAddr, 100, 1))
+	require.ErrorIs(t, r.do(open, r.sub, OpReclaim, ReclaimPayload(live)), ErrClaimSpent)
+	require.ErrorIs(t, r.do(open, r.sub, OpReclaim, ReclaimPayload(common.Hash{0xDD})), ErrTaskNotSettled)
+	// Only a role holder may ask.
+	require.ErrorIs(t, r.do(open, newActor(t, 0x55), OpReclaim, ReclaimPayload(task)), ErrEmissionAuth)
+}
+
+// The emission keeps its own burn total, apart from the engine's request fees:
+// it equals the sum of the Fee of every issued record.
+func TestEmissionBurnCounterEqualsTheIssuedFees(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	sum := new(uint256.Int)
+	for n := byte(1); n <= 3; n++ {
+		task := r.settle(n)
+		r.must(r.attest(t0+5, task, devAddr, 100, 1))
+	}
+	for n := byte(1); n <= 3; n++ {
+		task := common.Hash{0xAA, n}
+		r.must(r.issue(r.epochEnd(0, 0), task))
+		fee := r.record(task).Record.Fee
+		sum.Add(sum, &fee)
+	}
+	burned, claims := r.em.Burned()
+	require.True(t, burned.Eq(sum), "counter %s, fees %s", burned.Dec(), sum.Dec())
+	require.Equal(t, uint64(3), claims)
+	require.True(t, newStateLedger(r.st).GetBalance(BurnAddress).Eq(sum))
+}
