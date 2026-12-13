@@ -140,20 +140,24 @@ func TestAttestNeedsAThresholdOfDistinctAttestersOnOneTuple(t *testing.T) {
 	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
 		t.Fatalf("issued on one vote: %v", err)
 	}
-	// A key has one vote per task, whatever tuple it names.
-	for _, q := range []uint8{100, 90} {
-		if err := r.attestBy(r.att, t0+6, task, devAddr, q); !errors.Is(err, ErrDuplicateVote) {
-			t.Fatalf("second vote of one key (q=%d): %v", q, err)
-		}
+	// A key has one live vote per task: the same tuple again is refused, it may
+	// move its vote once, and then it is spent.
+	if err := r.attestBy(r.att, t0+6, task, devAddr, 100); !errors.Is(err, ErrDuplicateVote) {
+		t.Fatalf("same vote twice: %v", err)
 	}
-	r.must(r.attestBy(r.a2, t0+7, task, devAddr, 90))  // disagrees: a different tuple
-	r.must(r.attestBy(r.a3, t0+8, task, devAddr, 100)) // two of tuple 100
+	r.must(r.attestBy(r.att, t0+6, task, devAddr, 90)) // moved to tuple 90
+	if err := r.attestBy(r.att, t0+6, task, devAddr, 80); !errors.Is(err, ErrDuplicateVote) {
+		t.Fatalf("second move: %v", err)
+	}
+	r.must(r.attestBy(r.a2, t0+7, task, devAddr, 90))  // two on 90
+	r.must(r.attestBy(r.a3, t0+8, task, devAddr, 100)) // one on 100
+	r.must(r.attestBy(r.a4, t0+9, task, devAddr, 100)) // two on 100: a 2-2 split, nothing reaches 3
 	if err := r.issue(r.epochEnd(0, 0), task); !errors.Is(err, ErrNotRegistered) {
 		t.Fatalf("below threshold registered: %v", err)
 	}
-	r.must(r.attestBy(r.a4, t0+9, task, devAddr, 100)) // third vote on tuple 100
+	r.must(r.attestBy(r.a3, t0+10, task, devAddr, 90)) // an honest voter moves to the majority: three on 90
 	r.must(r.issue(r.epochEnd(0, 0), task))
-	if rec := r.record(task).Record; rec.Requests != 1 || rec.Quality != 100 {
+	if rec := r.record(task).Record; rec.Requests != 1 || rec.Quality != 90 {
 		t.Fatalf("requests %d quality %d", rec.Requests, rec.Quality)
 	}
 }
@@ -172,7 +176,7 @@ func TestOneAttesterCannotFanOneTaskIntoManyOps(t *testing.T) {
 			}
 		}
 	}
-	if ok != 1 {
+	if ok != 2 { // its vote, and one move
 		t.Fatalf("%d applicable ops from one key on one task", ok)
 	}
 }
@@ -966,4 +970,163 @@ func TestHanzoLedgerReplaysThroughTheRealPath(t *testing.T) {
 	require.Equal(t, uint32(85), next)
 	require.True(t, got.Eq(paid), "ledger sum %s != precompile Payout sum %s", got.Dec(), paid.Dec())
 	require.True(t, got.Eq(&pin.Cumulative), "paid %s, pinned %s", got.Dec(), pin.Cumulative.Dec())
+}
+
+// The three Hanzo chains carry one canonical pin, claims root included: the
+// governor cannot choose who the replay credits, and a chain outside the table
+// still takes its root as an input.
+func TestCanonicalPinFixesTheClaimsRoot(t *testing.T) {
+	for _, chain := range []uint64{36962, 36963, 36964} {
+		r := newRigP(t, netDev, poai.Default(t0))
+		pin := canonicalPins[chain]
+		require.Equal(t, hanzoPin.ClaimsRoot, pin.ClaimsRoot)
+		evil := pin
+		evil.ClaimsRoot = [32]byte{0xEE}
+		require.ErrorIs(t, r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(chain, true, evil)), ErrReplayPin)
+		require.ErrorIs(t, r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(chain, true, ReplayPin{})), ErrReplayPin)
+		r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(chain, true, pin)))
+	}
+	r := newRigP(t, netDev, poai.Default(t0))
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, ReplayPin{Epochs: 1, Cumulative: *uint256.NewInt(1e18), ClaimsRoot: [32]byte{7}})))
+}
+
+// A vote below the threshold that named the wrong tuple does not lock its voter
+// out: the key moves its one live vote to the right tuple.
+func TestAWrongReplayVoteCanBeMovedOnce(t *testing.T) {
+	p := poai.Default(t0)
+	r := newRigP(t, netDev, p)
+	r.must(r.do(t0, r.gov, OpAllowChain, AllowChainPinPayload(devAddr, true, ReplayPin{Epochs: 1, Cumulative: *uint256.NewInt(1e18)})))
+	ts := r.epochEnd(0, 0)
+	wrong, right := ReplayPayload(devAddr, 0, 2, 200), ReplayPayload(devAddr, 0, 1, 100)
+	r.must(r.do(ts, r.att, OpReplay, wrong))
+	r.must(r.do(ts, r.a2, OpReplay, wrong))
+	r.must(r.do(ts, r.att, OpReplay, right)) // moved
+	require.ErrorIs(t, r.do(ts, r.att, OpReplay, wrong), ErrDuplicateVote, "one move only")
+	r.must(r.do(ts, r.a2, OpReplay, right)) // moved
+	n, _ := r.em.Replay(devAddr)
+	require.Equal(t, uint32(0), n)
+	r.must(r.do(ts, r.a3, OpReplay, right)) // third on the right tuple
+	n, sum := r.em.Replay(devAddr)
+	require.Equal(t, uint32(1), n)
+	require.True(t, sum.Eq(uint256.NewInt(1e18)))
+	// The wrong tuple's tally was drained when its voters moved: a fourth key alone cannot revive it.
+	require.Error(t, r.do(ts, r.a4, OpReplay, wrong))
+}
+
+// A task that paid less than the user share of one request's ceiling cannot be
+// attested, so it cannot mint. At 1 AI ceiling and 70% user share the floor is
+// 0.7 AI. A requester who is not the provider but is the same person (two
+// addresses) pays at least 0.7 AI, burned, and earns at most 1 AI per request.
+func TestAttestRefusesATaskBelowTheMinimumFee(t *testing.T) {
+	r := newRig(t, netDev)
+	r.anchor(devAddr)
+	p := poai.Default(t0)
+	floor := poai.MinTaskFee(&p)
+	require.Equal(t, "700000000000000000", floor.Dec())
+
+	below := r.settle(1)
+	r.st.SetState(slotHash(nsTaskFee, below), h32(new(uint256.Int).SubUint64(&floor, 1)))
+	require.ErrorIs(t, r.attestBy(r.att, t0+5, below, devAddr, 100), ErrFeeBelowMin)
+
+	free := r.settle(2)
+	r.st.SetState(slotHash(nsTaskFee, free), h32(new(uint256.Int)))
+	require.ErrorIs(t, r.attestBy(r.att, t0+5, free, devAddr, 100), ErrFeeBelowMin)
+
+	exact := r.settle(3)
+	r.st.SetState(slotHash(nsTaskFee, exact), h32(&floor))
+	r.must(r.attest(t0+5, exact, devAddr, 100, 1))
+	r.must(r.issue(r.epochEnd(0, 0), exact))
+	rec := r.record(exact).Record
+	paid := &rec.Gross
+	// What the two-address attacker earns: at most one ceiling (1 AI) for 0.7 AI
+	// burned, so +0.3 AI per request before gas, bond and the shared epoch work.
+	require.True(t, paid.Eq(&p.Ceiling), "earned %s", paid.Dec())
+	net := new(uint256.Int).Sub(paid, &floor)
+	require.Equal(t, "300000000000000000", net.Dec())
+}
+
+// destEra is how a destination (precompile v0.19.30 eraSchedule) derives era k:
+// era j begins when era j-1 ends and runs the EraSeconds/EraEpochs of the set it
+// had applied by that start. applied maps params epoch to the destination's
+// application time.
+func destEra(sets []poai.Params, applied []uint64, k int) (start, secs uint64, epochs uint32) {
+	at := func(t uint64) poai.Params {
+		lo := 0
+		for i := range sets {
+			if applied[i] <= t {
+				lo = i
+			}
+		}
+		return sets[lo]
+	}
+	start = sets[0].GenesisStart
+	for j := 0; ; j++ {
+		p := at(start)
+		if j == k {
+			return start, p.EraSeconds, p.EraEpochs
+		}
+		start += p.EraSeconds
+	}
+}
+
+// The A-chain's era schedule is the destination's when the destination applies a
+// vote within ParamsEraLead of this chain's activation, and a vote that would
+// land closer to the boundary than that is refused.
+func TestEraScheduleMatchesTheDestinationAcrossAParamsVote(t *testing.T) {
+	p1 := poai.Default(t0)
+	boundary := t0 + p1.EraSeconds
+	p2 := p1
+	p2.Epoch, p2.EraEpochs = 2, 2000
+
+	r := newRigP(t, netDev, p1)
+	// Too close to the boundary: refused, nothing changes.
+	require.ErrorIs(t, r.do(boundary-ParamsEraLead+1, r.gov, OpUpdateParams, p2.Marshal()), ErrParamsLate)
+	// A change that leaves the era shape alone may land any time.
+	same := p1
+	same.Epoch, same.QualityMin = 2, 5
+	r.must(r.do(boundary-1, r.gov, OpUpdateParams, same.Marshal()))
+
+	r = newRigP(t, netDev, p1)
+	ts := boundary - ParamsEraLead // exactly the lead: accepted
+	r.must(r.do(ts, r.gov, OpUpdateParams, p2.Marshal()))
+	// Walk this chain through eras 0..2 once, then compare each with the
+	// destination's derivation at several application lags.
+	sets := []poai.Params{p1, p2}
+	ds2, _, _ := destEra(sets, []uint64{0, ts}, 2)
+	if _, err := r.em.advance(ds2); err != nil {
+		t.Fatal(err)
+	}
+	for _, lag := range []uint64{0, 3600, ParamsEraLead - 1} {
+		applied := []uint64{0, ts + lag}
+		for k := 0; k < 3; k++ {
+			ds, dsec, dep := destEra(sets, applied, k)
+			info := r.em.eraInfo(uint32(k))
+			require.Equal(t, ds, info.start, "era %d start (lag %d)", k, lag)
+			require.Equal(t, dsec, info.seconds, "era %d length (lag %d)", k, lag)
+			require.Equal(t, uint64(dep), info.epochs, "era %d epochs (lag %d)", k, lag)
+		}
+	}
+}
+
+// Later anchor generations repeat the first anchor's pinned fields: a supersede
+// that changes the claims root, the cumulative or the replayed span is refused.
+func TestSupersedeRepeatsThePinnedFields(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allowReplay(devAddr, p, 2)
+	replayAll(r, devAddr, p, 2)
+	_, sum := r.em.Replay(devAddr)
+	a := anchorFor(devAddr, &sum, 2)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+	for name, mut := range map[string]func(*poai.Anchor){
+		"claims root": func(x *poai.Anchor) { x.ClaimsRoot = [32]byte{9} },
+		"cumulative":  func(x *poai.Anchor) { x.Cumulative.AddUint64(&x.Cumulative, 1) },
+		"span":        func(x *poai.Anchor) { x.ReplayEpochs = 1 },
+		"era":         func(x *poai.Anchor) { x.Era = 1 },
+	} {
+		b := a
+		mut(&b)
+		require.Error(t, r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&b)), name)
+	}
+	r.must(r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&a)))
 }

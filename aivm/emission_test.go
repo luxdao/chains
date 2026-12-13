@@ -19,7 +19,7 @@ import (
 const (
 	t0      = uint64(1789776000) // era 0 start, 2026-09-19 00:00:00 UTC
 	netDev  = uint32(36964)      // an A-chain whose network id is a sovereign devnet id
-	devAddr = uint64(36964)
+	devAddr = uint64(4242)
 	big     = uint64(4_000_000_000) // requests large enough for pro-rata and the budget to bind
 )
 
@@ -133,6 +133,7 @@ var (
 func (r *rig) settle(n byte) common.Hash {
 	id := common.Hash{0xAA, n}
 	writeTask(r.st, id, taskRecord{Status: TaskSettled, Requester: requester, ModelSpecHash: spec})
+	r.st.SetState(slotHash(nsTaskFee, id), h32(uint256.NewInt(1_000_000_000_000_000_000)))
 	r.st.SetState(slotHash(nsSettled, id), oneHash())
 	out := common.Hash{0xCA, n}
 	r.st.SetState(slotHash(nsCanonical, id), out)
