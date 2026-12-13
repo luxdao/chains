@@ -88,6 +88,7 @@ var (
 	ErrChainNotAllowed   = errors.New("poai: chain is not admitted to this A-chain")
 	ErrSupersedeMainnet  = errors.New("poai: mainnet anchors are immutable")
 	ErrParamsEpoch       = errors.New("poai: params epoch must increase")
+	ErrParamsLate        = errors.New("poai: an era-shape change must land earlier before the era boundary")
 	ErrTaskNotSettled    = errors.New("poai: task is not settled")
 	ErrEmissionTime      = errors.New("poai: block time precedes the current era")
 	ErrRecordVoid        = errors.New("poai: record voided by a superseding anchor")
@@ -1012,9 +1013,28 @@ func (e *Emission) updateParams(ts uint64, b []byte) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
+	// A destination chain applies a vote when it hears of it, so it derives an
+	// era's schedule from the params it had applied at the era's start, which
+	// can be later than this chain's activation. A change to the era shape must
+	// therefore land at least ParamsEraLead before the next boundary, or a
+	// record this chain signs could name a schedule the destination refuses.
+	if p.EraSeconds != cur.EraSeconds || p.EraEpochs != cur.EraEpochs {
+		k, err := e.advance(ts)
+		if err != nil {
+			return err
+		}
+		if info := e.eraInfo(k); info.start+info.seconds-ts < ParamsEraLead {
+			return ErrParamsLate
+		}
+	}
 	e.putParams(&p, ts)
 	return nil
 }
+
+// ParamsEraLead is the least time before an era boundary at which a vote that
+// changes the era's length or epoch count may take effect: the time every
+// destination has to apply it first.
+const ParamsEraLead = 30 * 24 * 3600
 
 // ---- anchors ---------------------------------------------------------------
 

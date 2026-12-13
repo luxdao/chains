@@ -1044,3 +1044,89 @@ func TestAttestRefusesATaskBelowTheMinimumFee(t *testing.T) {
 	net := new(uint256.Int).Sub(paid, &floor)
 	require.Equal(t, "300000000000000000", net.Dec())
 }
+
+// destEra is how a destination (precompile v0.19.30 eraSchedule) derives era k:
+// era j begins when era j-1 ends and runs the EraSeconds/EraEpochs of the set it
+// had applied by that start. applied maps params epoch to the destination's
+// application time.
+func destEra(sets []poai.Params, applied []uint64, k int) (start, secs uint64, epochs uint32) {
+	at := func(t uint64) poai.Params {
+		lo := 0
+		for i := range sets {
+			if applied[i] <= t {
+				lo = i
+			}
+		}
+		return sets[lo]
+	}
+	start = sets[0].GenesisStart
+	for j := 0; ; j++ {
+		p := at(start)
+		if j == k {
+			return start, p.EraSeconds, p.EraEpochs
+		}
+		start += p.EraSeconds
+	}
+}
+
+// The A-chain's era schedule is the destination's when the destination applies a
+// vote within ParamsEraLead of this chain's activation, and a vote that would
+// land closer to the boundary than that is refused.
+func TestEraScheduleMatchesTheDestinationAcrossAParamsVote(t *testing.T) {
+	p1 := poai.Default(t0)
+	boundary := t0 + p1.EraSeconds
+	p2 := p1
+	p2.Epoch, p2.EraEpochs = 2, 2000
+
+	r := newRigP(t, netDev, p1)
+	// Too close to the boundary: refused, nothing changes.
+	require.ErrorIs(t, r.do(boundary-ParamsEraLead+1, r.gov, OpUpdateParams, p2.Marshal()), ErrParamsLate)
+	// A change that leaves the era shape alone may land any time.
+	same := p1
+	same.Epoch, same.QualityMin = 2, 5
+	r.must(r.do(boundary-1, r.gov, OpUpdateParams, same.Marshal()))
+
+	r = newRigP(t, netDev, p1)
+	ts := boundary - ParamsEraLead // exactly the lead: accepted
+	r.must(r.do(ts, r.gov, OpUpdateParams, p2.Marshal()))
+	// Walk this chain through eras 0..2 once, then compare each with the
+	// destination's derivation at several application lags.
+	sets := []poai.Params{p1, p2}
+	ds2, _, _ := destEra(sets, []uint64{0, ts}, 2)
+	if _, err := r.em.advance(ds2); err != nil {
+		t.Fatal(err)
+	}
+	for _, lag := range []uint64{0, 3600, ParamsEraLead - 1} {
+		applied := []uint64{0, ts + lag}
+		for k := 0; k < 3; k++ {
+			ds, dsec, dep := destEra(sets, applied, k)
+			info := r.em.eraInfo(uint32(k))
+			require.Equal(t, ds, info.start, "era %d start (lag %d)", k, lag)
+			require.Equal(t, dsec, info.seconds, "era %d length (lag %d)", k, lag)
+			require.Equal(t, uint64(dep), info.epochs, "era %d epochs (lag %d)", k, lag)
+		}
+	}
+}
+
+// Later anchor generations repeat the first anchor's pinned fields: a supersede
+// that changes the claims root, the cumulative or the replayed span is refused.
+func TestSupersedeRepeatsThePinnedFields(t *testing.T) {
+	p := wide()
+	r := newRigP(t, netDev, p)
+	r.allowReplay(devAddr, p, 2)
+	replayAll(r, devAddr, p, 2)
+	_, sum := r.em.Replay(devAddr)
+	a := anchorFor(devAddr, &sum, 2)
+	r.must(r.do(t0, r.sub, OpSubmitAnchor, AnchorPayload(&a)))
+	for name, mut := range map[string]func(*poai.Anchor){
+		"claims root": func(x *poai.Anchor) { x.ClaimsRoot = [32]byte{9} },
+		"cumulative":  func(x *poai.Anchor) { x.Cumulative.AddUint64(&x.Cumulative, 1) },
+		"span":        func(x *poai.Anchor) { x.ReplayEpochs = 1 },
+		"era":         func(x *poai.Anchor) { x.Era = 1 },
+	} {
+		b := a
+		mut(&b)
+		require.Error(t, r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&b)), name)
+	}
+	r.must(r.do(t0, r.gov, OpSupersedeAnchor, AnchorPayload(&a)))
+}
