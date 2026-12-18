@@ -13,8 +13,8 @@ import (
 	"github.com/holiman/uint256"
 
 	"lux.network/chains/evm/cevm"
-	evmparallel "github.com/luxfi/evm/core/parallel"
-	"github.com/luxfi/evm/core/state"
+	evmparallel "lux.network/evm/core/parallel"
+	"lux.network/evm/core/state"
 	"lux.network/geth/common"
 	"lux.network/geth/core/rawdb"
 	"lux.network/geth/core/tracing"

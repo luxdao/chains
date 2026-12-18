@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"lux.network/constants"
-	"github.com/luxfi/evm/plugin/evm"
+	"lux.network/evm/plugin/evm"
 	"lux.network/ids"
 	"lux.network/version"
 	"lux.network/vm/rpc/runtime"

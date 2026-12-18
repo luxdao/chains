@@ -19,7 +19,7 @@ import (
 	"os"
 
 	"lux.network/constants"
-	"github.com/luxfi/evm/plugin/evm"
+	"lux.network/evm/plugin/evm"
 	"lux.network/log"
 	"lux.network/sys/ulimit"
 	"lux.network/version"

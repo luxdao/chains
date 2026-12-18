@@ -20,7 +20,7 @@
 // Explicit, and it has to stay explicit:
 //
 //	import (
-//	    "github.com/luxfi/evm/core/parallel"
+//	    "lux.network/evm/core/parallel"
 //	    cevmparallel "lux.network/chains/evm/cevm/parallel"
 //	    "lux.network/chains/evm/cevm"
 //	)
@@ -59,8 +59,8 @@ import (
 	"strings"
 
 	"lux.network/crypto/backend"
-	evmparallel "github.com/luxfi/evm/core/parallel"
-	"github.com/luxfi/evm/core/state"
+	evmparallel "lux.network/evm/core/parallel"
+	"lux.network/evm/core/state"
 	"lux.network/geth/common"
 	"lux.network/geth/core/types"
 	"lux.network/geth/core/vm"

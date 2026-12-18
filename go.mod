@@ -7,7 +7,6 @@ require (
 	github.com/gorilla/rpc v1.2.1
 	github.com/hashicorp/golang-lru v1.0.2
 	github.com/holiman/uint256 v1.3.2
-	github.com/luxfi/evm v1.104.30
 	github.com/stretchr/testify v1.11.1
 	golang.org/x/crypto v0.54.0
 	lux.network/accel v1.3.4
@@ -16,6 +15,7 @@ require (
 	lux.network/constants v1.6.7
 	lux.network/crypto v1.20.18
 	lux.network/database v1.21.7
+	lux.network/evm v1.104.74
 	lux.network/geth v1.20.8
 	lux.network/ids v1.3.6
 	lux.network/lattice/v7 v7.1.9
@@ -113,7 +113,6 @@ require (
 	github.com/grandcat/zeroconf v1.0.0 // indirect
 	github.com/gtank/merlin v0.1.1 // indirect
 	github.com/gtank/ristretto255 v0.2.0 // indirect
-	github.com/hanzoai/vfs v0.4.3 // indirect
 	github.com/hanzos3/crc64nvme v1.1.2 // indirect
 	github.com/hanzos3/go v1.0.2 // indirect
 	github.com/hanzos3/md5-simd v1.1.3 // indirect
@@ -127,53 +126,6 @@ require (
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
-	github.com/luxfi/accel v1.3.2 // indirect
-	github.com/luxfi/age v1.6.0 // indirect
-	github.com/luxfi/atomic v1.0.0 // indirect
-	github.com/luxfi/cache v1.3.1 // indirect
-	github.com/luxfi/chains v1.7.38 // indirect
-	github.com/luxfi/compress v0.1.1 // indirect
-	github.com/luxfi/concurrent v0.1.1 // indirect
-	github.com/luxfi/consensus v1.36.81 // indirect
-	github.com/luxfi/constants v1.6.2 // indirect
-	github.com/luxfi/container v0.2.2 // indirect
-	github.com/luxfi/corona v0.10.4 // indirect
-	github.com/luxfi/crypto v1.20.5 // indirect
-	github.com/luxfi/crypto/ipa v1.2.4 // indirect
-	github.com/luxfi/database v1.21.5 // indirect
-	github.com/luxfi/dex v1.14.2 // indirect
-	github.com/luxfi/fhe v1.11.2 // indirect
-	github.com/luxfi/filesystem v0.0.1 // indirect
-	github.com/luxfi/formatting v1.1.1 // indirect
-	github.com/luxfi/geth v1.20.2 // indirect
-	github.com/luxfi/go-bip39 v1.2.0 // indirect
-	github.com/luxfi/gpu v1.1.2 // indirect
-	github.com/luxfi/ids v1.3.2 // indirect
-	github.com/luxfi/lattice/v7 v7.1.4 // indirect
-	github.com/luxfi/log v1.4.3 // indirect
-	github.com/luxfi/math v1.5.1 // indirect
-	github.com/luxfi/math/big v0.1.0 // indirect
-	github.com/luxfi/math/safe v0.0.1 // indirect
-	github.com/luxfi/mdns v0.1.1 // indirect
-	github.com/luxfi/metric v1.10.0 // indirect
-	github.com/luxfi/mlwe v0.3.0 // indirect
-	github.com/luxfi/mock v0.1.1 // indirect
-	github.com/luxfi/p2p v1.22.1 // indirect
-	github.com/luxfi/pq v1.1.0 // indirect
-	github.com/luxfi/precompile v0.19.8 // indirect
-	github.com/luxfi/runtime v1.3.1 // indirect
-	github.com/luxfi/sampler v1.1.0 // indirect
-	github.com/luxfi/threshold v1.12.6 // indirect
-	github.com/luxfi/timer v1.1.1 // indirect
-	github.com/luxfi/trace v1.2.1 // indirect
-	github.com/luxfi/upgrade v1.0.3 // indirect
-	github.com/luxfi/utils v1.3.1 // indirect
-	github.com/luxfi/validators v1.3.1 // indirect
-	github.com/luxfi/version v1.0.1 // indirect
-	github.com/luxfi/vm v1.3.16 // indirect
-	github.com/luxfi/warp v1.24.1 // indirect
-	github.com/luxfi/zap v1.2.7 // indirect
-	github.com/luxfi/zapdb v1.10.6 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
 	github.com/miekg/dns v1.1.72 // indirect
@@ -256,17 +208,22 @@ require (
 	lux.network/dkg v0.5.2 // indirect
 	lux.network/fhe v1.11.5 // indirect
 	lux.network/filesystem v0.1.2 // indirect
+	lux.network/formatting v1.1.4 // indirect
+	lux.network/go-bip39 v1.2.2 // indirect
+	lux.network/gpu v1.1.3 // indirect
 	lux.network/lens v0.2.4 // indirect
 	lux.network/magnetar v1.4.2 // indirect
+	lux.network/math/safe v0.0.2 // indirect
 	lux.network/mdns v0.2.2 // indirect
 	lux.network/mlwe v0.3.1 // indirect
 	lux.network/mock v0.2.1 // indirect
-	lux.network/p2p v1.22.4 // indirect
+	lux.network/p2p v1.22.5 // indirect
 	lux.network/pq v1.1.3 // indirect
 	lux.network/proto v1.4.13 // indirect
 	lux.network/pulsar v1.9.8 // indirect
 	lux.network/resource v0.1.3 // indirect
 	lux.network/sampler v1.2.1 // indirect
+	lux.network/trace v1.4.1 // indirect
 	lux.network/upgrade v1.0.5 // indirect
 	lux.network/util v1.3.7 // indirect
 	lux.network/zapdb v1.10.8 // indirect
