@@ -26,7 +26,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 // DomainTag is the domain-separation tag hashed into every bridge-transfer

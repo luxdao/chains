@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // asset_golden_test.go is the registry side of the CANONICAL cross-home golden KAT

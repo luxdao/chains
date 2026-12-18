@@ -17,8 +17,8 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/crypto"
+	"lux.network/geth/common"
 )
 
 // Domain separators (raw UTF-8 bytes, no length prefix — concatenated verbatim).

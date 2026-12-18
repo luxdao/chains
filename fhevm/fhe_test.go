@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // These tests exercise the operations F actually exposes — registering an

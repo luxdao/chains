@@ -17,7 +17,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // sourceClient is the chain a lock is claimed on, answering how deep it is and

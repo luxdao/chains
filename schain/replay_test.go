@@ -12,13 +12,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	mldsa65 "github.com/luxfi/crypto/pq/mldsa/mldsa65"
-	mldsa87 "github.com/luxfi/crypto/pq/mldsa/mldsa87"
-	"github.com/luxfi/ids"
+	mldsa65 "lux.network/crypto/pq/mldsa/mldsa65"
+	mldsa87 "lux.network/crypto/pq/mldsa/mldsa87"
+	"lux.network/ids"
 
-	"github.com/luxfi/chains/schain/pinning"
-	"github.com/luxfi/chains/schain/state"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/pinning"
+	"lux.network/chains/schain/state"
+	"lux.network/chains/schain/txs"
 )
 
 // withFixedEpoch installs a validator set at ONE epoch across every height —

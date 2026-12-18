@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // Service is the F-Chain JSON-RPC surface. Mutating operations are submitted as

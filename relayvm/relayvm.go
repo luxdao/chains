@@ -5,9 +5,9 @@
 package relayvm
 
 import (
-	"github.com/luxfi/constants"
-	relayvm "github.com/luxfi/relay/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/constants"
+	relayvm "lux.network/relay/vm"
+	"lux.network/vm/chain"
 )
 
 // Re-exported public surface — type aliases keep existing import paths working.

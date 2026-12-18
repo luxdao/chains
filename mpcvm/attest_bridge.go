@@ -24,8 +24,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/threshold/pkg/party"
+	"lux.network/crypto/secp256k1"
+	"lux.network/threshold/pkg/party"
 )
 
 // bridgeTransferDomainTag is the domain-separation tag hashed into every bridge

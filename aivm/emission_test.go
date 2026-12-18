@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/precompile/poai"
+	"lux.network/crypto/pq/mldsa/mldsa65"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/precompile/poai"
 )
 
 const (

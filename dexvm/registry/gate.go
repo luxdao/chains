@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // NetworkClass distinguishes the value-bearing networks (mainnet, testnet — where

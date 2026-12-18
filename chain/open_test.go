@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/database"
+	"lux.network/database"
 	"github.com/stretchr/testify/require"
 )
 

@@ -14,8 +14,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
+	"lux.network/database"
+	"lux.network/ids"
 )
 
 // call drives one endpoint at the path the node mounts it on. The node matches

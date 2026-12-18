@@ -35,8 +35,8 @@ package mpcvm
 import (
 	"context"
 
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // ThresholdService is the pure threshold-primitive surface — the substrate

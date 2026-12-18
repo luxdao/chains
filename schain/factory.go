@@ -4,9 +4,9 @@
 package schain
 
 import (
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/manager"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/vm/manager"
 )
 
 var (

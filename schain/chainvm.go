@@ -12,14 +12,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/version"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/version"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 
-	"github.com/luxfi/chains/schain/pinning"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/pinning"
+	"lux.network/chains/schain/txs"
 )
 
 var (

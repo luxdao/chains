@@ -7,9 +7,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/log"
+	"lux.network/chains/chain"
+	"lux.network/chains/fee"
+	"lux.network/log"
 )
 
 // newBridgeVMWithPolicy wires a VM with the canonical FlatPolicy

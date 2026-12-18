@@ -27,7 +27,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Member is one validator eligible to own a range: its identity and its stake

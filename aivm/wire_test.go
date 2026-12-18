@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/zap"
 	"github.com/stretchr/testify/require"
 
-	aicore "github.com/luxfi/ai/pkg/aivm"
+	aicore "lux.network/ai/pkg/aivm"
 )
 
 // mkIntent builds a CIntent whose IntentID is the real ComputeIntentID over its

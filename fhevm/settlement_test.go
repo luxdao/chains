@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // TestFeeSettledThroughConsensus is the headline proof that an F-Chain

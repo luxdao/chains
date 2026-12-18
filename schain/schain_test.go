@@ -22,15 +22,15 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/zapdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/metric"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/vm"
+	"lux.network/database"
+	"lux.network/database/zapdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/metric"
+	"lux.network/runtime"
+	"lux.network/vm"
 
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/txs"
 )
 
 // newTestVM builds an initialized ChainVM backed by a REAL on-disk zapdb. The

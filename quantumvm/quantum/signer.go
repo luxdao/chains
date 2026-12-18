@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/crypto/mldsa"
-	"github.com/luxfi/log"
+	"lux.network/accel"
+	"lux.network/crypto/mldsa"
+	"lux.network/log"
 )
 
 var (

@@ -42,12 +42,12 @@ import (
 	"errors"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/precompile/poai"
-	"github.com/luxfi/warp"
+	"lux.network/geth/crypto"
+	"lux.network/crypto/pq/mldsa/mldsa65"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/precompile/poai"
+	"lux.network/warp"
 )
 
 // MainnetNetworkID is the Lux primary network.

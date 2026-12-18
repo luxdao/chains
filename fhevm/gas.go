@@ -6,7 +6,7 @@ package fhevm
 import (
 	"fmt"
 
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 // GasPrice is nLUX per unit of gas. It is chosen so the cheapest priced

@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
+	"lux.network/geth/common"
+	"lux.network/ids"
 	"github.com/stretchr/testify/require"
 )
 

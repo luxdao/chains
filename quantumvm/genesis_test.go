@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/database/memdb"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // seedVM is the smallest VM seedGenesis needs: a store, a log and the chain it

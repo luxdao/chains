@@ -11,14 +11,14 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/consensus/engine/dag/vertex"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/consensus/core/choices"
+	"lux.network/consensus/engine/dag/vertex"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 	"github.com/stretchr/testify/require"
 
-	aicore "github.com/luxfi/ai/pkg/aivm"
+	aicore "lux.network/ai/pkg/aivm"
 )
 
 func TestAVertexBatchesPendingWork(t *testing.T) {

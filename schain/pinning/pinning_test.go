@@ -8,7 +8,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // node builds a deterministic NodeID from a small int so tests are readable.

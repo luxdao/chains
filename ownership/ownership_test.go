@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 // genesisCollection is the live Lux Genesis ERC-721 on Ethereum mainnet. It

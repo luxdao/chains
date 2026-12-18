@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // TestServicePublicParams proves the parameters F reports come from the FHE

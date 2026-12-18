@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Service provides RPC access to the IdentityVM.

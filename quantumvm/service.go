@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/luxfi/chains/quantumvm/quantum"
-	"github.com/luxfi/ids"
+	"lux.network/chains/quantumvm/quantum"
+	"lux.network/ids"
 )
 
 // Service provides QVM RPC service

@@ -26,7 +26,7 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 // Protocol bounds. minN forbids trivial self-quorums; 3 is the smallest set

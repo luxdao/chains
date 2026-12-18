@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // nativeManifest builds a minimal manifest with one EVM_NATIVE + one ERC-20 + one UTXO

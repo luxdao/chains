@@ -12,7 +12,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/log"
+	"lux.network/log"
 )
 
 // satisfying builds a verifying key and a proof that SATISFY the pairing

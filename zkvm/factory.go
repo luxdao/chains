@@ -4,8 +4,8 @@
 package zkvm
 
 import (
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/ids"
+	"lux.network/chains/chain"
+	"lux.network/ids"
 )
 
 // VMID is the unique identifier for ZKVM (Z-Chain)

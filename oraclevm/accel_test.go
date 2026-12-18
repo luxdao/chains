@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/log"
+	"lux.network/accel"
+	"lux.network/log"
 )
 
 // A host built around nothing defers its failure to whichever method the

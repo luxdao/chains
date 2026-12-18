@@ -48,11 +48,11 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/luxfi/log"
-	"github.com/luxfi/threshold/pkg/math/curve"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
-	cmpconfig "github.com/luxfi/threshold/protocols/cmp/config"
+	"lux.network/log"
+	"lux.network/threshold/pkg/math/curve"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
+	cmpconfig "lux.network/threshold/protocols/cmp/config"
 )
 
 // keygenDomainTag domain-separates a keygen ceremony id from a signing ceremony

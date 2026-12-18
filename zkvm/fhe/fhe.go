@@ -14,8 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/luxfi/lattice/v7/ring"
-	"github.com/luxfi/log"
+	"lux.network/lattice/v7/ring"
+	"lux.network/log"
 )
 
 // FHEAccelerator provides FHE operations for CKKS.

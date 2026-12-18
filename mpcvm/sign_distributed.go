@@ -27,9 +27,9 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/protocol"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/protocol"
 )
 
 // maxPendingPerSession bounds the pre-registration buffer for one ceremony so a

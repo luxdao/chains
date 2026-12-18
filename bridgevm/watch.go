@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // B learns of a bridge from the source chain itself: a gateway emits Locked when

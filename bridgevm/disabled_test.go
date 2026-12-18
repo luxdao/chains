@@ -7,8 +7,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 	"github.com/stretchr/testify/require"
 )
 

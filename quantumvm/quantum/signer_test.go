@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/log"
+	"lux.network/accel"
+	"lux.network/log"
 )
 
 // runtimeCollect gives the collector a chance to run any finalizer that a

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 // TestAdmissionPolicy_AttachedAtInit proves the chain still declares a non-zero

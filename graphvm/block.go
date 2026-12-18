@@ -8,11 +8,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/consensus/engine/chain/block"
-	"github.com/luxfi/crypto/hash"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/consensus/core/choices"
+	"lux.network/consensus/engine/chain/block"
+	"lux.network/crypto/hash"
+	"lux.network/ids"
+	"lux.network/zap"
 )
 
 // The consensus engine requires every ChainVM to resolve a real last-accepted

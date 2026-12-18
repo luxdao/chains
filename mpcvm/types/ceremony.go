@@ -14,7 +14,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // CeremonyState is the position of a ceremony in the shared state

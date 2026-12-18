@@ -18,14 +18,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
+	vmcore "lux.network/vm"
 )
 
 // breakOn wraps the VM's state store so one key fails, and restores it after

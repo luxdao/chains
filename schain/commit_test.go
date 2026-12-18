@@ -14,12 +14,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/zapdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/metric"
+	"lux.network/database"
+	"lux.network/database/zapdb"
+	"lux.network/ids"
+	"lux.network/metric"
 
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/txs"
 )
 
 // manifestTx is a well-formed PutManifest mutation.

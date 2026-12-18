@@ -16,10 +16,10 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/luxfi/chains/quantumvm/config"
-	"github.com/luxfi/consensus/protocol/quasar"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/quantumvm/config"
+	"lux.network/consensus/protocol/quasar"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 var (

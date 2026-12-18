@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/ids"
 )
 
 // Service is the K-Chain JSON-RPC surface. Mutating operations are submitted as

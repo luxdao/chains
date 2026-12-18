@@ -43,9 +43,9 @@ import (
 	"fmt"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/vm/chain"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/vm/chain"
 )
 
 // ConsciousBlock is the recorded trace of one conscious block produced by the

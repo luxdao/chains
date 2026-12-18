@@ -25,7 +25,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
+	"lux.network/chains/internal/bridgeattest"
 )
 
 // AttestationClient is B's boundary to M-Chain. Given a canonical transfer, it

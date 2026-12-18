@@ -15,10 +15,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
-	"github.com/luxfi/zap"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
+	"lux.network/zap"
 )
 
 // sampleKeyRecord is a structurally valid registry entry: 33-byte compressed

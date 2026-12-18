@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/relayvm"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/chain"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/chains/relayvm"
+	"lux.network/log"
+	"lux.network/vm/chain"
+	"lux.network/vm/rpc/runtime"
 )
 
 // The `version` subcommand prints the id the binary must be INSTALLED as, not

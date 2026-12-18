@@ -21,7 +21,7 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 // CommitResponse records a selected operator's commit hash within the commit

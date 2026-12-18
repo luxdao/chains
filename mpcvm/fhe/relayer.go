@@ -13,16 +13,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/chains/internal/warpmsg"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/lattice/v7/core/rlwe"
-	"github.com/luxfi/lattice/v7/multiparty"
-	mpckks "github.com/luxfi/lattice/v7/multiparty/mpckks"
-	"github.com/luxfi/lattice/v7/schemes/ckks"
-	"github.com/luxfi/log"
-	"github.com/luxfi/warp"
-	"github.com/luxfi/warp/payload"
+	"lux.network/chains/internal/warpmsg"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/lattice/v7/core/rlwe"
+	"lux.network/lattice/v7/multiparty"
+	mpckks "lux.network/lattice/v7/multiparty/mpckks"
+	"lux.network/lattice/v7/schemes/ckks"
+	"lux.network/log"
+	"lux.network/warp"
+	"lux.network/warp/payload"
 )
 
 var (

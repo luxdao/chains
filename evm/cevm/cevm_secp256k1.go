@@ -63,8 +63,8 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
 )
 
 // BatchRecoverSenders recovers the sender address for every transaction in

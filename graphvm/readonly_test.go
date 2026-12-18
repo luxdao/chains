@@ -14,12 +14,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/chains/fee"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 )
 
 // A chain that builds no block must admit no block. Before this, ParseBlock

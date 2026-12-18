@@ -20,9 +20,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/lattice/v7/ring"
-	"github.com/luxfi/log"
+	"lux.network/accel"
+	"lux.network/lattice/v7/ring"
+	"lux.network/log"
 )
 
 // FHEAccelerator provides GPU-accelerated operations for CKKS FHE.

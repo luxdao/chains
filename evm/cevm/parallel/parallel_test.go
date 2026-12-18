@@ -8,7 +8,7 @@ package parallel
 import (
 	"testing"
 
-	"github.com/luxfi/chains/evm/cevm"
+	"lux.network/chains/evm/cevm"
 )
 
 // TestExecuteBlockV4_StateSnapshot_GPUCall exercises the state-aware GPU

@@ -11,13 +11,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/chains/chain"
+	"lux.network/consensus/core/choices"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 )
 
 // A block's Identities and Revocations were verified by NOTHING and applied by

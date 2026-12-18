@@ -6,7 +6,7 @@ package fhevm
 import (
 	"fmt"
 
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 // MaxBlockTxs bounds how many transactions one block carries. Without it a

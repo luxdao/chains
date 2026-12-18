@@ -34,7 +34,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/crypto/secp256k1"
+	"lux.network/crypto/secp256k1"
 )
 
 // Domain is the attestation domain this package defines. mpcvm registers it in

@@ -12,13 +12,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	validators "github.com/luxfi/validators"
-	"github.com/luxfi/validators/validatorstest"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	validators "lux.network/validators"
+	"lux.network/validators/validatorstest"
 
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // -----------------------------------------------------------------------------

@@ -8,8 +8,8 @@ import (
 	"encoding/binary"
 	"sort"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
 )
 
 // CIPHERTEXT-BODY INVARIANT (the F-Chain's reason to exist).

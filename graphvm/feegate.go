@@ -3,7 +3,7 @@
 
 package graphvm
 
-import "github.com/luxfi/chains/fee"
+import "lux.network/chains/fee"
 
 // newFeePolicy returns the canonical G-Chain FeePolicy.
 //

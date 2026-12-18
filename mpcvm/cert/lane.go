@@ -15,7 +15,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/chains/mpcvm/types"
+	"lux.network/chains/mpcvm/types"
 )
 
 // LaneVerifier is the contract a chain implements to validate shares

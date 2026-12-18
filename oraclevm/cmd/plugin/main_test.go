@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/oraclevm"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/chain"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/chains/oraclevm"
+	"lux.network/log"
+	"lux.network/vm/chain"
+	"lux.network/vm/rpc/runtime"
 )
 
 // The `version` subcommand prints the id the binary must be INSTALLED as, not

@@ -5,9 +5,9 @@
 package oraclevm
 
 import (
-	"github.com/luxfi/constants"
-	oraclevm "github.com/luxfi/oracle/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/constants"
+	oraclevm "lux.network/oracle/vm"
+	"lux.network/vm/chain"
 )
 
 // Re-exported public surface.

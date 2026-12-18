@@ -19,7 +19,7 @@ package aivm
 // immutable settled state), so its Hash() equals the stored leaf and the proof
 // verifies.
 
-import "github.com/luxfi/geth/common"
+import "lux.network/geth/common"
 
 // TaskForIntent returns the A-Chain task id that a committed C-Chain intent
 // created (zero hash if the intent never created a task). The task id is the

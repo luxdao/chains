@@ -27,7 +27,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // AssetKind is the CLOSED set of asset classes the DEX admits. There are exactly

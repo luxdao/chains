@@ -9,8 +9,8 @@ import (
 	"encoding/binary"
 	"testing"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/ids"
+	"lux.network/zap"
 )
 
 // sampleTx is a fully-populated transaction whose every field is non-empty, so

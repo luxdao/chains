@@ -10,7 +10,7 @@ import (
 
 	"github.com/consensys/gnark-crypto/ecc/bn254"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	"github.com/luxfi/log"
+	"lux.network/log"
 )
 
 // Groth16 and PLONK verification are the only things standing between a peer's

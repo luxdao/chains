@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/constants"
+	"lux.network/constants"
 	"github.com/luxfi/evm/plugin/evm"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/version"
-	"github.com/luxfi/vm/rpc/runtime"
+	"lux.network/ids"
+	"lux.network/version"
+	"lux.network/vm/rpc/runtime"
 )
 
 // canonicalVMIDCB58 is C-Chain's vmID in the encoding the node's plugin

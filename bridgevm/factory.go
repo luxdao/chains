@@ -4,9 +4,9 @@
 package bridgevm
 
 import (
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
+	"lux.network/chains/chain"
+	"lux.network/constants"
+	"lux.network/ids"
 )
 
 // VMID identifies B-Chain: cross-chain settlement.

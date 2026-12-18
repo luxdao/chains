@@ -4,7 +4,7 @@
 package zkvm
 
 import (
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 // gateUserTx admits a user-submitted Transaction iff its declared Fee

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/evm/cevm"
-	"github.com/luxfi/log"
+	"lux.network/chains/evm/cevm"
+	"lux.network/log"
 )
 
 // A backend that answered the health battery is reported at info; one that did

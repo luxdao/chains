@@ -12,7 +12,7 @@ import (
 	"github.com/consensys/gnark-crypto/ecc/bn254"
 	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
 
-	"github.com/luxfi/precompile/starkfri"
+	"lux.network/precompile/starkfri"
 )
 
 // Precompile addresses for Z-Chain ZK verifiers.

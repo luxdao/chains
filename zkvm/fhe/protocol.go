@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/luxfi/lattice/v7/core/rlwe"
-	"github.com/luxfi/lattice/v7/multiparty"
-	"github.com/luxfi/lattice/v7/schemes/ckks"
+	"lux.network/lattice/v7/core/rlwe"
+	"lux.network/lattice/v7/multiparty"
+	"lux.network/lattice/v7/schemes/ckks"
 )
 
 // Protocol constants

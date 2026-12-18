@@ -8,7 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // Note construction — deriving a nullifier, committing to a note, encrypting

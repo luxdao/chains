@@ -17,11 +17,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/mpcvm/fhe"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
+	"lux.network/chains/mpcvm/fhe"
+	"lux.network/database/memdb"
+	"lux.network/log"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
 )
 
 // F COMMITS NO STATE ROOT, and these tests are what stands in its place.

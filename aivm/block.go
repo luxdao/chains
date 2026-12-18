@@ -30,11 +30,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
+	"lux.network/geth/common"
+	"lux.network/ids"
 
-	"github.com/luxfi/ai/pkg/aivm"
-	"github.com/luxfi/ai/pkg/attestation"
+	"lux.network/ai/pkg/aivm"
+	"lux.network/ai/pkg/attestation"
 )
 
 // Block errors.

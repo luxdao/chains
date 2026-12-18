@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/log"
-	"github.com/luxfi/precompile/starkfri"
+	"lux.network/log"
+	"lux.network/precompile/starkfri"
 )
 
 // This file proves the strict-PQ hard-disable of the classical

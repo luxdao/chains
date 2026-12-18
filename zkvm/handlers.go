@@ -8,7 +8,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 var (

@@ -10,11 +10,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/chains/chain"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/zap"
 )
 
 // What a block may be, stated as the attacks it refuses. Every test here feeds

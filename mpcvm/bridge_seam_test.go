@@ -12,8 +12,8 @@ package mpcvm
 import (
 	"testing"
 
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/threshold/pkg/party"
+	"lux.network/crypto/secp256k1"
+	"lux.network/threshold/pkg/party"
 	"github.com/stretchr/testify/require"
 )
 

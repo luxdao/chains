@@ -13,13 +13,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/constants"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/runtime"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/warp"
+	"lux.network/consensus/core/choices"
+	"lux.network/constants"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/runtime"
+	vmcore "lux.network/vm"
+	"lux.network/warp"
 )
 
 // =============================================================================

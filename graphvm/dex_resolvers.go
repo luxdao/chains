@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/luxfi/database"
+	"lux.network/database"
 )
 
 // DEX data types matching the Uniswap v2/v3 subgraph schema. The field names are

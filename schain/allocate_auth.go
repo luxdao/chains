@@ -23,11 +23,11 @@ import (
 	"errors"
 	"fmt"
 
-	mldsa65 "github.com/luxfi/crypto/pq/mldsa/mldsa65"
-	mldsa87 "github.com/luxfi/crypto/pq/mldsa/mldsa87"
-	"github.com/luxfi/ids"
+	mldsa65 "lux.network/crypto/pq/mldsa/mldsa65"
+	mldsa87 "lux.network/crypto/pq/mldsa/mldsa87"
+	"lux.network/ids"
 
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/txs"
 )
 
 // allocateSigContext is the FIPS 204 §5.2 domain-separating context string bound

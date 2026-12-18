@@ -6,7 +6,7 @@ package fee
 import (
 	"errors"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // MinTxFeeFloor is the minimum tx fee, in the base unit (constants.MicroLux,

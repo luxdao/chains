@@ -8,8 +8,8 @@
 package main
 
 import (
-	"github.com/luxfi/chains/evm/cevm"
-	"github.com/luxfi/log"
+	"lux.network/chains/evm/cevm"
+	"lux.network/log"
 )
 
 func reportCevm(logger log.Logger) {

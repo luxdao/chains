@@ -35,18 +35,18 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	luxcrypto "github.com/luxfi/crypto"
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/pool"
-	"github.com/luxfi/threshold/pkg/quorum"
-	cmpconfig "github.com/luxfi/threshold/protocols/cmp/config"
-	vmcore "github.com/luxfi/vm"
+	luxcrypto "lux.network/geth/crypto"
+	"lux.network/crypto/secp256k1"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/pool"
+	"lux.network/threshold/pkg/quorum"
+	cmpconfig "lux.network/threshold/protocols/cmp/config"
+	vmcore "lux.network/vm"
 )
 
 // custody is a registered custody key whose secret this test holds, so a test

@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 )
 
 // signerVM is a VM with a signer set of the given size, booted the way the node

@@ -7,11 +7,11 @@ import (
 	"context"
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	upstream "github.com/luxfi/oracle/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/log"
+	upstream "lux.network/oracle/vm"
+	"lux.network/vm/chain"
 )
 
 // canonicalVMIDCB58 is O-Chain's vmID in the encoding the node's plugin

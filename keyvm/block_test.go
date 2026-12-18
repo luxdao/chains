@@ -12,10 +12,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 )
 
 // blockAt builds a block by hand, the way a hostile proposer would: any parent,

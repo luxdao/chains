@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
 )
 
 // ---- a block that records what was asked of it ----

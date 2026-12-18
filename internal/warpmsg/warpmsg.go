@@ -14,8 +14,8 @@ package warpmsg
 import (
 	"fmt"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/warp"
+	"lux.network/ids"
+	"lux.network/warp"
 )
 
 // BuildSigned builds a Warp content Message for (networkID, sourceChainID,

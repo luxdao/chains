@@ -37,7 +37,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 func emissionRoutes(vm *VM) map[string]http.Handler {

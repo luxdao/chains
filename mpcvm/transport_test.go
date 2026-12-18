@@ -21,11 +21,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/log"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/pool"
-	cmpconfig "github.com/luxfi/threshold/protocols/cmp/config"
+	"lux.network/crypto/secp256k1"
+	"lux.network/log"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/pool"
+	cmpconfig "lux.network/threshold/protocols/cmp/config"
 	"github.com/stretchr/testify/require"
 )
 

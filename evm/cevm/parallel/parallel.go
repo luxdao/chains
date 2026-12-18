@@ -21,8 +21,8 @@
 //
 //	import (
 //	    "github.com/luxfi/evm/core/parallel"
-//	    cevmparallel "github.com/luxfi/chains/evm/cevm/parallel"
-//	    "github.com/luxfi/chains/evm/cevm"
+//	    cevmparallel "lux.network/chains/evm/cevm/parallel"
+//	    "lux.network/chains/evm/cevm"
 //	)
 //	parallel.RegisterExecutor(&cevmparallel.Executor{
 //	    CevmBackend: cevm.GPUMetal,
@@ -58,16 +58,16 @@ import (
 	"os"
 	"strings"
 
-	"github.com/luxfi/crypto/backend"
+	"lux.network/crypto/backend"
 	evmparallel "github.com/luxfi/evm/core/parallel"
 	"github.com/luxfi/evm/core/state"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
-	"github.com/luxfi/geth/core/vm"
-	ethparams "github.com/luxfi/geth/params"
-	log "github.com/luxfi/log"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
+	"lux.network/geth/core/vm"
+	ethparams "lux.network/geth/params"
+	log "lux.network/log"
 
-	"github.com/luxfi/chains/evm/cevm"
+	"lux.network/chains/evm/cevm"
 )
 
 // ErrGPUEVMRequired is the sentinel ExecuteBlock returns when the cevm

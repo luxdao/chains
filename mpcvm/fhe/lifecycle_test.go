@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/crypto/bls"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/crypto/bls"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
 	"github.com/stretchr/testify/require"
 )
 

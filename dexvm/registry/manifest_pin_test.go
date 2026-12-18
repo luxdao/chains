@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // manifest_pin_test.go is the M1 proof: a manifest is bound to its CI-approved artifact by a

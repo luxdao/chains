@@ -6,8 +6,8 @@ package fhevm
 import (
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
+	"lux.network/constants"
+	"lux.network/ids"
 )
 
 // canonicalVMIDCB58 is F-Chain's vmID in the encoding the node's plugin

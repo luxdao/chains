@@ -19,10 +19,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/core/types"
-	"github.com/luxfi/ids"
+	"lux.network/geth/crypto"
+	"lux.network/geth/common"
+	"lux.network/geth/core/types"
+	"lux.network/ids"
 )
 
 // depthServer is an endpoint on chain id that puts every transaction in block

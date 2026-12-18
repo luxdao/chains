@@ -25,8 +25,8 @@ package aivm
 
 import (
 	"github.com/holiman/uint256"
-	"github.com/luxfi/crypto"
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/crypto"
+	"lux.network/geth/common"
 )
 
 // EscrowAccount is the single account that holds all engine-custodied native

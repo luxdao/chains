@@ -10,11 +10,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/consensus/engine/dag/vertex"
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
+	"lux.network/chains/chain"
+	"lux.network/consensus/core/choices"
+	"lux.network/consensus/engine/dag/vertex"
+	"lux.network/database"
+	"lux.network/ids"
 )
 
 var _ vertex.DAGVM = (*VM)(nil)

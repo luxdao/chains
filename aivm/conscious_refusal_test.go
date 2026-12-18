@@ -16,9 +16,9 @@ import (
 	"testing"
 
 	"github.com/holiman/uint256"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
+	"lux.network/database/memdb"
+	"lux.network/geth/common"
+	"lux.network/ids"
 	"github.com/stretchr/testify/require"
 )
 

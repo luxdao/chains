@@ -6,10 +6,10 @@ package mpcvm
 import (
 	"testing"
 
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
 )
 
 // canonicalVMIDCB58 is M-Chain's vmID in the encoding the node's plugin

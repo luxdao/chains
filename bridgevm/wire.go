@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"github.com/luxfi/zap"
+	"lux.network/zap"
 )
 
 // Native-ZAP struct-is-wire for B-Chain. No pcodecs, no reflection, no codec

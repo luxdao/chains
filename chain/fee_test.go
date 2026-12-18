@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/fee"
+	"lux.network/chains/fee"
 )
 
 func TestAChainThatChargesRefusesLessThanTheFloor(t *testing.T) {

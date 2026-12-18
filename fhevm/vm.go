@@ -49,15 +49,15 @@ import (
 	"github.com/gorilla/rpc/v2"
 	grjson "github.com/gorilla/rpc/v2/json"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/chains/mpcvm/fhe"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/timer/mockable"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/chains/fee"
+	"lux.network/chains/mpcvm/fhe"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/timer/mockable"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 )
 
 const (

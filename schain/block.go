@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/ids"
-	"github.com/luxfi/vm/chain"
+	"lux.network/ids"
+	"lux.network/vm/chain"
 )
 
 // Ensure Block implements chain.Block.

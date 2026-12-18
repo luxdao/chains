@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // fakeChainConfirm is a fakeChain that also implements CChainConfirmer, so the

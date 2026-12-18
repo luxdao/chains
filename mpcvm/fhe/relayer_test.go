@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/lattice/v7/core/rlwe"
-	"github.com/luxfi/lattice/v7/schemes/ckks"
-	"github.com/luxfi/log"
-	"github.com/luxfi/warp"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/lattice/v7/core/rlwe"
+	"lux.network/lattice/v7/schemes/ckks"
+	"lux.network/log"
+	"lux.network/warp"
 	"github.com/stretchr/testify/require"
 )
 

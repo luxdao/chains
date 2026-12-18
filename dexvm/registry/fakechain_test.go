@@ -6,7 +6,7 @@ package registry
 import (
 	"errors"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // fakeChain is a REAL ChainVerifier backed by an in-memory snapshot of what exists

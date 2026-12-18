@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/chains/quantumvm/config"
-	"github.com/luxfi/chains/quantumvm/quantum"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/memdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	luxvm "github.com/luxfi/vm"
+	"lux.network/chains/quantumvm/config"
+	"lux.network/chains/quantumvm/quantum"
+	"lux.network/database"
+	"lux.network/database/memdb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	luxvm "lux.network/vm"
 	"github.com/stretchr/testify/require"
 )
 

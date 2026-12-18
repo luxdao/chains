@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
+	"lux.network/chains/internal/bridgeattest"
 )
 
 // DomainSecurityCrossing registers the security domain with the attestation

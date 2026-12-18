@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/chains/quantumvm/quantum"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/zap"
+	"lux.network/chains/quantumvm/quantum"
+	"lux.network/ids"
+	"lux.network/zap"
 )
 
 // Native-ZAP struct-is-wire for Q-Chain (quantumvm). The Block and its

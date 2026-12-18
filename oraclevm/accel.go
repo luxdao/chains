@@ -6,7 +6,7 @@ package oraclevm
 import (
 	"errors"
 
-	"github.com/luxfi/accel"
+	"lux.network/accel"
 )
 
 // ErrNilVM is returned by NewAccelHost when there is no VM to wrap. A host

@@ -4,9 +4,9 @@
 package chain
 
 import (
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
+	"lux.network/chains/fee"
+	"lux.network/constants"
+	"lux.network/ids"
 )
 
 // Fee is what a chain charges to admit a user transaction, and the check that

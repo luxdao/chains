@@ -15,9 +15,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/database/zapdb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/metric"
+	"lux.network/database/zapdb"
+	"lux.network/ids"
+	"lux.network/metric"
 )
 
 func newState(t *testing.T) *State {

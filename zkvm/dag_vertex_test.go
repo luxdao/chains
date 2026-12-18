@@ -6,8 +6,8 @@ package zkvm
 import (
 	"testing"
 
-	"github.com/luxfi/consensus/core/choices"
-	"github.com/luxfi/ids"
+	"lux.network/consensus/core/choices"
+	"lux.network/ids"
 )
 
 func TestVertexConflicts_OverlappingNullifiers(t *testing.T) {

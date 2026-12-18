@@ -32,7 +32,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/ids"
+	"lux.network/ids"
 )
 
 // dSlot is the canonical D-Chain VM id, derived rather than pasted: a chain's

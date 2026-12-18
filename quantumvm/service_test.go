@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/luxfi/chains/quantumvm/quantum"
-	"github.com/luxfi/ids"
+	"lux.network/chains/quantumvm/quantum"
+	"lux.network/ids"
 	"github.com/stretchr/testify/require"
 )
 

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/luxfi/chains/quantumvm/config"
-	"github.com/luxfi/ids"
+	"lux.network/chains/quantumvm/config"
+	"lux.network/ids"
 )
 
 // parseVM is a VM with the stock config — the one production runs — and enough

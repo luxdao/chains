@@ -36,18 +36,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/timer/mockable"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	"lux.network/timer/mockable"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 
-	"github.com/luxfi/chains/schain/pinning"
-	"github.com/luxfi/chains/schain/state"
-	"github.com/luxfi/chains/schain/txs"
+	"lux.network/chains/schain/pinning"
+	"lux.network/chains/schain/state"
+	"lux.network/chains/schain/txs"
 )
 
 var (

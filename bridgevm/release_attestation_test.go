@@ -16,10 +16,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/luxfi/chains/internal/bridgeattest"
-	"github.com/luxfi/crypto/secp256k1"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/internal/bridgeattest"
+	"lux.network/crypto/secp256k1"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // recordingClient is a destination gateway that never processed anything and

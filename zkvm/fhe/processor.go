@@ -11,12 +11,12 @@ import (
 	"math/big"
 	"sync"
 
-	"github.com/luxfi/lattice/v7/circuits/ckks/comparison"
-	"github.com/luxfi/lattice/v7/circuits/ckks/minimax"
-	"github.com/luxfi/lattice/v7/core/rlwe"
-	"github.com/luxfi/lattice/v7/multiparty"
-	"github.com/luxfi/lattice/v7/schemes/ckks"
-	"github.com/luxfi/log"
+	"lux.network/lattice/v7/circuits/ckks/comparison"
+	"lux.network/lattice/v7/circuits/ckks/minimax"
+	"lux.network/lattice/v7/core/rlwe"
+	"lux.network/lattice/v7/multiparty"
+	"lux.network/lattice/v7/schemes/ckks"
+	"lux.network/log"
 )
 
 // Config holds FHE processor configuration

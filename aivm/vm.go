@@ -49,22 +49,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/accel"
-	"github.com/luxfi/database"
-	"github.com/luxfi/database/versiondb"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/runtime"
-	"github.com/luxfi/timer/mockable"
-	vmcore "github.com/luxfi/vm"
-	"github.com/luxfi/vm/chain"
+	"lux.network/accel"
+	"lux.network/database"
+	"lux.network/database/versiondb"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/runtime"
+	"lux.network/timer/mockable"
+	vmcore "lux.network/vm"
+	"lux.network/vm/chain"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/consensus/engine/dag/vertex"
-	"github.com/luxfi/version"
+	"lux.network/chains/fee"
+	"lux.network/consensus/engine/dag/vertex"
+	"lux.network/version"
 
-	"github.com/luxfi/ai/pkg/aivm"
-	"github.com/luxfi/ai/pkg/attestation"
+	"lux.network/ai/pkg/aivm"
+	"lux.network/ai/pkg/attestation"
 )
 
 var (

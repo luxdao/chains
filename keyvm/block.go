@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
+	"lux.network/chains/fee"
+	"lux.network/ids"
+	"lux.network/log"
 )
 
 // Block is a K-Chain block: an ordered batch of fee-settled key operations.

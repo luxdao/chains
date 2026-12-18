@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/crypto/pq/mldsa/mldsa65"
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/precompile/poai"
+	"lux.network/crypto/pq/mldsa/mldsa65"
+	"lux.network/geth/common"
+	"lux.network/ids"
+	"lux.network/precompile/poai"
 )
 
 // EmissionClient is the caller's side of the Proof-of-AI RPC. BaseURL is the

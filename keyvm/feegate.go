@@ -4,8 +4,8 @@
 package keyvm
 
 import (
-	"github.com/luxfi/chains/fee"
-	"github.com/luxfi/constants"
+	"lux.network/chains/fee"
+	"lux.network/constants"
 )
 
 // newFeePolicy returns the K-Chain ADMISSION policy: a non-zero floor so the

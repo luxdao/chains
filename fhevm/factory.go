@@ -4,10 +4,10 @@
 package fhevm
 
 import (
-	"github.com/luxfi/constants"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/vm/manager"
+	"lux.network/constants"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/vm/manager"
 )
 
 var _ manager.Factory = (*Factory)(nil)

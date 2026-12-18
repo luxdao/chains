@@ -23,11 +23,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/luxfi/geth/common"
-	"github.com/luxfi/geth/ethclient"
-	"github.com/luxfi/ids"
+	"lux.network/geth/common"
+	"lux.network/geth/ethclient"
+	"lux.network/ids"
 
-	gethereum "github.com/luxfi/geth"
+	gethereum "lux.network/geth"
 )
 
 // Verifier proves assets real against a live network: a C-Chain EVM RPC (for

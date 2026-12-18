@@ -28,8 +28,8 @@ import (
 
 	"golang.org/x/crypto/sha3"
 
-	"github.com/luxfi/database"
-	"github.com/luxfi/ids"
+	"lux.network/database"
+	"lux.network/ids"
 )
 
 var (

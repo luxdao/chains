@@ -16,13 +16,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/luxfi/chains/chain"
-	"github.com/luxfi/consensus/core/choices"
-	luxcrypto "github.com/luxfi/crypto"
-	"github.com/luxfi/threshold/pkg/math/curve"
-	"github.com/luxfi/threshold/pkg/party"
-	"github.com/luxfi/threshold/pkg/quorum"
-	cmpconfig "github.com/luxfi/threshold/protocols/cmp/config"
+	"lux.network/chains/chain"
+	"lux.network/consensus/core/choices"
+	luxcrypto "lux.network/geth/crypto"
+	"lux.network/threshold/pkg/math/curve"
+	"lux.network/threshold/pkg/party"
+	"lux.network/threshold/pkg/quorum"
+	cmpconfig "lux.network/threshold/protocols/cmp/config"
 )
 
 func ctx() context.Context { return context.Background() }

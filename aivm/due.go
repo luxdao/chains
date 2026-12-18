@@ -6,7 +6,7 @@ package aivm
 import (
 	"github.com/holiman/uint256"
 
-	"github.com/luxfi/geth/common"
+	"lux.network/geth/common"
 )
 
 // A task that nobody settles pays nobody. Operators are selected, they commit,

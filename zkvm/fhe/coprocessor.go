@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/luxfi/chains/internal/warpmsg"
-	"github.com/luxfi/ids"
-	"github.com/luxfi/log"
-	"github.com/luxfi/warp"
-	"github.com/luxfi/warp/payload"
+	"lux.network/chains/internal/warpmsg"
+	"lux.network/ids"
+	"lux.network/log"
+	"lux.network/warp"
+	"lux.network/warp/payload"
 )
 
 // OpCode represents an FHE operation code
